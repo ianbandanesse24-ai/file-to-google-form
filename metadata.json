@@ -1,0 +1,6 @@
+{
+  "name": "File to Google Form",
+  "description": "Convert exam packages and question papers into Google Apps Script and Google Form quizzes instantly with AI parsing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
