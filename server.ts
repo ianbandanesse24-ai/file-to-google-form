@@ -54,6 +54,99 @@ function isTransientError(error: any): boolean {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const SUPERSCRIPT_MAP: Record<string, string> = {
+  '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
+  '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+  '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', 'n': 'ⁿ', 'i': 'ⁱ',
+};
+
+const SUBSCRIPT_MAP: Record<string, string> = {
+  '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+  '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+  '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
+  'a': 'ₐ', 'e': 'ₑ', 'i': 'ᵢ', 'n': 'ₙ', 'o': 'ₒ', 'x': 'ₓ',
+};
+
+function toSuperscript(str: string): string {
+  return [...str].map((c) => SUPERSCRIPT_MAP[c] ?? c).join('');
+}
+
+function toSubscript(str: string): string {
+  return [...str].map((c) => SUBSCRIPT_MAP[c] ?? c).join('');
+}
+
+function sanitizeLatexToUnicode(input: string): string {
+  if (!input) return input;
+  let s = input;
+  // Strip LaTeX math delimiters
+  s = s.replace(/\$\$([\s\S]*?)\$\$/g, '$1');
+  s = s.replace(/\$([^$]+?)\$/g, '$1');
+  s = s.replace(/\\\[|\\\]|\\\(|\\\)/g, '');
+  // Common fractions
+  s = s.replace(/\\d?frac\{1\}\{2\}/g, '½');
+  s = s.replace(/\\d?frac\{1\}\{3\}/g, '⅓');
+  s = s.replace(/\\d?frac\{2\}\{3\}/g, '⅔');
+  s = s.replace(/\\d?frac\{1\}\{4\}/g, '¼');
+  s = s.replace(/\\d?frac\{3\}\{4\}/g, '¾');
+  s = s.replace(/\\d?frac\{([^{}]+)\}\{([^{}]+)\}/g, (_m, a, b) => {
+    const cleanA = String(a).trim();
+    const cleanB = String(b).trim();
+    const wrapA = /[+\-\s]/.test(cleanA) ? `(${cleanA})` : cleanA;
+    const wrapB = /[+\-\s]/.test(cleanB) ? `(${cleanB})` : cleanB;
+    return `${wrapA}/${wrapB}`;
+  });
+  // Roots
+  s = s.replace(/\\sqrt\[3\]\{([^{}]+)\}/g, '∛($1)');
+  s = s.replace(/\\sqrt\{([^{}]+)\}/g, (_m, inner) =>
+    inner.length === 1 ? `√${inner}` : `√(${inner})`
+  );
+  // Common symbols
+  const symbolMap: Array<[RegExp, string]> = [
+    [/\\times/g, '×'],
+    [/\\cdot/g, '·'],
+    [/\\div/g, '÷'],
+    [/\\pm/g, '±'],
+    [/\\neq|\\ne(?![a-z])/g, '≠'],
+    [/\\approx/g, '≈'],
+    [/\\leq|\\le(?![a-z])/g, '≤'],
+    [/\\geq|\\ge(?![a-z])/g, '≥'],
+    [/\\infty/g, '∞'],
+    [/\\pi(?![a-z])/g, 'π'],
+    [/\\theta/g, 'θ'],
+    [/\\alpha/g, 'α'],
+    [/\\beta/g, 'β'],
+    [/\\gamma/g, 'γ'],
+    [/\\Delta/g, 'Δ'],
+    [/\\Sigma|\\sum/g, 'Σ'],
+    [/\\int/g, '∫'],
+    [/\\partial/g, '∂'],
+    [/\\nabla/g, '∇'],
+    [/\\in(?![a-z])/g, '∈'],
+    [/\\notin/g, '∉'],
+    [/\\subset/g, '⊂'],
+    [/\\cup/g, '∪'],
+    [/\\cap/g, '∩'],
+    [/\\rightarrow|\\to(?![a-z])/g, '→'],
+    [/\\Rightarrow/g, '⇒'],
+    [/\\Leftrightarrow/g, '⇔'],
+    [/\\rightleftharpoons/g, '⇌'],
+    [/\\forall/g, '∀'],
+    [/\\exists/g, '∃'],
+    [/\\circ|\^\\circ/g, '°'],
+    [/\\mu(?![a-z])/g, 'μ'],
+    [/\\Omega/g, 'Ω'],
+  ];
+  for (const [regex, rep] of symbolMap) {
+    s = s.replace(regex, rep);
+  }
+  // Superscripts & subscripts
+  s = s.replace(/\^\{([^{}]+)\}/g, (_m, g1) => toSuperscript(g1));
+  s = s.replace(/\^([0-9n])/g, (_m, g1) => toSuperscript(g1));
+  s = s.replace(/_\{([^{}]+)\}/g, (_m, g1) => toSubscript(g1));
+  s = s.replace(/_([0-9a-z])/g, (_m, g1) => toSubscript(g1));
+  return s.trim();
+}
+
 async function generateWithRetryAndFallback(
   ai: GoogleGenAI,
   contents: any
@@ -162,17 +255,29 @@ async function startServer() {
       }
 
       const prompt = `
-Anda adalah asisten pembuat kuis Google Form AI yang sangat teliti. Analisis dokumen/teks paket soal berikut dan ubah menjadi struktur JSON kuis yang terstruktur.
+Anda adalah asisten pembuat kuis Google Form ("File to Google Form") yang ahli menyajikan konten matematika, sains, dan teknis secara rapi menggunakan Unicode.
+Analisis dokumen/teks paket soal berikut dan ubah menjadi struktur JSON kuis yang siap dimasukkan ke Google Form.
 
-ATURAN PARSING:
+ATURAN PARSING & PENYAJIAN KONTEN:
 1. Ekstrak Judul Kuis (mis. "Ulangan Harian Matematika Kelas 8") dan Petunjuk Pengerjaan (Deskripsi).
-2. Ekstrak SEMUA soal secara berurutan sesuai nomor aslinya. Jangan mengubah, meringkas, atau menambah isi soal.
+2. Ekstrak SEMUA soal secara berurutan sesuai nomor aslinya. Jangan mengubah makna, meringkas, atau menambah soal baru.
 3. Tentukan jenis pertanyaan: "multiple_choice" (pilihan ganda A-E), "short_answer" (isian singkat), "essay" (uraian/esai), atau "true_false" (benar/salah).
 4. Untuk pilihan ganda, ekstrak opsi pilihan A, B, C, D, E (atau A-D jika hanya 4).
-5. Ekstrak KUNCI JAWABAN jika ada di teks/dokumen (mis. "Kunci: A" atau bagian kunci jawaban di akhir dokumen). Jika tidak ada, isi string kosong "".
+5. Ekstrak KUNCI JAWABAN jika ada di teks/dokumen (mis. "Kunci: A" atau bagian kunci jawaban di akhir dokumen). Jika tidak ada atau tidak jelas, isi string kosong "". Jangan menebak jika ambigu.
 6. Berikan default points (mis. 2 untuk pilihan ganda/isian, 0 untuk uraian).
-7. Jika ada gambar, tabel, atau rumus matematika/simbol yang tidak bisa direpresentasikan sebagai teks biasa, masukkan catatan dalam tanda [GAMBAR/TABEL: ...] di teks soal dan isi image_note.
-8. Identifikasi nomor soal yang ambigu atau kunci tidak jelas ke dalam "ambiguous_questions".
+7. ATURAN RUMUS MATEMATIKA, KIMIA, FISIKA & SIMBOL (DILARANG MEMAKAI LATEX):
+   - DILARANG keras memakai sintaks LaTeX: tanpa tanda $, $$, \\frac, \\sqrt, \\sum, \\(, \\[, dan sejenisnya (karena Google Form tidak merender LaTeX).
+   - Konversi seluruh rumus, pangkat, indeks, pecahan, akar, reaksi kimia, dan notasi sains menjadi teks biasa dengan simbol Unicode yang rapi:
+     * Pangkat: x², x³, aⁿ, 10⁻³
+     * Indeks bawah: x₁, x₂, aₙ, H₂O, H₂SO₄, Fe³⁺
+     * Akar: √x, ∛x, √(a² + b²)
+     * Pecahan sederhana: ½, ¾, atau a/b; pecahan bertingkat gunakan tanda kurung: (a + b) / (c − d)
+     * Simbol: ± × ÷ ≠ ≈ ≤ ≥ ∞ π θ α β γ Δ Σ ∫ ∂ ∇ ∈ ∉ ⊂ ∪ ∩ → ⇒ ⇔ ∀ ∃ ° ⇌ μ Ω
+     * Penjumlahan/integral: Σ (i=1 → n) aᵢ ; ∫ (0 → 1) x² dx
+8. GAMBAR, DIAGRAM, & TABEL:
+   - Jika soal memuat tabel data sederhana yang dapat ditulis ulang sebagai teks terstruktur rapi, tuliskan tabel tersebut secara rapi di teks soal.
+   - Jika ada gambar, grafik, bangun geometri, rangkaian, atau diagram yang tidak dapat direpresentasikan sebagai teks/Unicode, sisipkan tanda "[GAMBAR/TABEL: deskripsi singkat isi gambar/tabel]" di teks soal dan isi field image_note.
+9. Identifikasi nomor soal yang memiliki gambar/tabel/rumus rumit atau kunci jawaban ambigu ke dalam "ambiguous_questions".
 `;
 
       let contents: any;
@@ -233,8 +338,19 @@ ATURAN PARSING:
       }
 
       const parsedData = JSON.parse(textResult.trim());
+      if (Array.isArray(parsedData.questions)) {
+        parsedData.questions = parsedData.questions.map((q: any) => ({
+          ...q,
+          question_text: sanitizeLatexToUnicode(q.question_text || ''),
+          options: Array.isArray(q.options)
+            ? q.options.map((opt: string) => sanitizeLatexToUnicode(opt))
+            : q.options,
+        }));
+      }
       return res.json({
         ...parsedData,
+        title: sanitizeLatexToUnicode(parsedData.title || ''),
+        description: sanitizeLatexToUnicode(parsedData.description || ''),
         extractedText: extractedPreviewText,
       });
     } catch (error: any) {

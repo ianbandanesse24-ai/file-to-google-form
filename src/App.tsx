@@ -39,7 +39,7 @@ E. 14
 Kunci: C
 Poin: 2
 
-3. [GAMBAR/TABEL: Grafik fungsi kuadrat y = x^2 - 4x + 3] Tentukan titik potong sumbu x dari fungsi tersebut!
+3. [GAMBAR/TABEL: Grafik fungsi kuadrat y = x² − 4x + 3] Tentukan titik potong sumbu x dari fungsi tersebut!
 A. (1,0) dan (3,0)
 B. (-1,0) dan (-3,0)
 C. (0,1) dan (0,3)
@@ -52,7 +52,7 @@ Poin: 3
 Jenis: uraian
 Poin: 5
 
-5. Hasil dari (2x - 3)(x + 4) adalah 2x^2 + 5x - 12. Apakah pernyataan ini Benar atau Salah?
+5. Hasil dari (2x − 3)(x + 4) adalah 2x² + 5x − 12. Apakah pernyataan ini Benar atau Salah?
 A. Benar
 B. Salah
 Kunci: A
@@ -194,11 +194,11 @@ export default function App() {
       {
         number: 3,
         type: 'multiple_choice',
-        question_text: '[GAMBAR/TABEL: Grafik fungsi kuadrat y = x^2 - 4x + 3] Tentukan titik potong sumbu x dari fungsi tersebut!',
+        question_text: '[GAMBAR/TABEL: Grafik fungsi kuadrat y = x² − 4x + 3] Tentukan titik potong sumbu x dari fungsi tersebut!',
         options: ['A. (1,0) dan (3,0)', 'B. (-1,0) dan (-3,0)', 'C. (0,1) dan (0,3)', 'D. (2,0) dan (3,0)', 'E. (1,0) dan (-3,0)'],
         correct_answer: 'A',
         points: 3,
-        image_note: 'Grafik fungsi kuadrat y = x^2 - 4x + 3'
+        image_note: 'Grafik fungsi kuadrat y = x² − 4x + 3'
       },
       {
         number: 4,
@@ -209,7 +209,7 @@ export default function App() {
       {
         number: 5,
         type: 'multiple_choice',
-        question_text: 'Hasil dari (2x - 3)(x + 4) adalah 2x^2 + 5x - 12. Apakah pernyataan ini Benar atau Salah?',
+        question_text: 'Hasil dari (2x − 3)(x + 4) adalah 2x² + 5x − 12. Apakah pernyataan ini Benar atau Salah?',
         options: ['A. Benar', 'B. Salah'],
         correct_answer: 'A',
         points: 2
@@ -438,18 +438,19 @@ export default function App() {
   // Generate Google Apps Script Code according to strict prompt rules
   const generateAppsScriptCode = () => {
     const { title, description, shuffle_questions, limit_one_response, show_score, questions } = quizData;
+    const esc = (val: string) => JSON.stringify(val ?? '');
 
     let code = `/**
  * @license
- * Dibuat otomatis oleh QuizForm AI (Google Form & Apps Script Generator)
+ * Dibuat otomatis oleh File to Google Form (Admin Master: Aspian La Ode Madimu S.Pd Gr)
  * Petunjuk: Buka https://script.google.com, buat proyek baru, tempel kode ini, lalu jalankan fungsi buatKuis().
  */
 
 function buatKuis() {
   // 1. Inisialisasi Google Form
-  var form = FormApp.create('${title.replace(/'/g, "\\'")}');
+  var form = FormApp.create(${esc(title)});
   
-  form.setDescription('${description.replace(/'/g, "\\'")}');
+  form.setDescription(${esc(description)});
   
   // 2. Aktifkan mode kuis
   form.setIsQuiz(true);
@@ -481,14 +482,14 @@ function buatKuis() {
 
     questions.forEach((q, idx) => {
       const qNum = q.number || idx + 1;
-      const qText = q.question_text.replace(/'/g, "\\'");
+      const qTitleExpr = esc(q.question_text);
       const points = q.points || 2;
 
       code += `\n  // Soal Nomor ${qNum}\n`;
 
       if (q.type === 'multiple_choice' || q.type === 'true_false') {
         code += `  var q${qNum} = form.addMultipleChoiceItem();\n`;
-        code += `  q${qNum}.setTitle('${qText}');\n`;
+        code += `  q${qNum}.setTitle(${qTitleExpr});\n`;
         code += `  q${qNum}.setRequired(true);\n`;
         
         const choices = q.options && q.options.length > 0 
@@ -497,13 +498,12 @@ function buatKuis() {
         
         code += `  var choices${qNum} = [\n`;
         choices.forEach((opt, oIdx) => {
-          const cleanOpt = opt.replace(/'/g, "\\'");
           const isCorrect = q.correct_answer && (
             opt.trim().toUpperCase().startsWith(q.correct_answer.toUpperCase() + '.') ||
             opt.trim().toUpperCase().startsWith(q.correct_answer.toUpperCase() + ')') ||
             opt.trim().toUpperCase() === q.correct_answer.toUpperCase()
           );
-          code += `    q${qNum}.createChoice('${cleanOpt}'${isCorrect ? ', true' : ''})${oIdx < choices.length - 1 ? ',' : ''}\n`;
+          code += `    q${qNum}.createChoice(${esc(opt)}${isCorrect ? ', true' : ''})${oIdx < choices.length - 1 ? ',' : ''}\n`;
         });
         code += `  ];\n`;
         code += `  q${qNum}.setChoices(choices${qNum});\n`;
@@ -511,13 +511,13 @@ function buatKuis() {
 
       } else if (q.type === 'short_answer') {
         code += `  var q${qNum} = form.addTextItem();\n`;
-        code += `  q${qNum}.setTitle('${qText}');\n`;
+        code += `  q${qNum}.setTitle(${qTitleExpr});\n`;
         code += `  q${qNum}.setRequired(true);\n`;
         code += `  q${qNum}.setPoints(${points});\n`;
 
       } else if (q.type === 'essay') {
         code += `  var q${qNum} = form.addParagraphTextItem();\n`;
-        code += `  q${qNum}.setTitle('${qText}');\n`;
+        code += `  q${qNum}.setTitle(${qTitleExpr});\n`;
         code += `  q${qNum}.setRequired(true);\n`;
       }
     });
@@ -950,7 +950,7 @@ function buatKuis() {
                     return (
                       <div key={idx} className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4 space-y-3">
                         <div className="flex items-start justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-300">
+                          <span className="text-xs font-semibold text-slate-300 whitespace-pre-wrap">
                             {qNum}. {q.question_text}
                           </span>
                           <span className="text-[10px] bg-slate-900 text-slate-400 px-2 py-0.5 rounded shrink-0 border border-slate-800">
