@@ -150,8 +150,8 @@ Analisis SELURUH isi dokumen atau teks paket soal berikut dari awal sampai akhir
 ATURAN UTAMA ANALISIS & PARSING:
 1. Analisis dan baca secara teliti nomor soal, jumlah total soal, opsi pilihan jawaban (A, B, C, D, E), serta poin/bobot nilai masing-masing soal.
 2. Ekstrak SEMUA soal secara berurutan sesuai nomor aslinya dari halaman pertama hingga akhir dokumen tanpa ada yang terlewat atau diringkas.
-3. Tentukan jenis pertanyaan: "multiple_choice" (pilihan ganda A-E), "short_answer" (isian singkat), "essay" (uraian/esai), atau "true_false" (benar/salah).
-4. Untuk pilihan ganda, ekstrak opsi pilihan A, B, C, D, E (atau A-D jika hanya 4).
+3. Tentukan jenis pertanyaan secara tepat: "multiple_choice" (pilihan ganda A-E), "short_answer" (isian singkat), "matching" (menjodohkan), "essay" (uraian/esai), atau "true_false" (benar/salah).
+4. Untuk pilihan ganda dan menjodohkan, ekstrak opsi pilihan atau pasangan dengan cermat (A, B, C, D, E).
 5. Ekstrak KUNCI JAWABAN jika ada di teks/dokumen (mis. "Kunci: A" atau bagian kunci jawaban di akhir dokumen). Jika tidak ada atau tidak jelas, isi string kosong "". Jangan menebak jika ambigu.
 6. Ekstrak POIN / BOBOT NILAI (points) sesuai dengan nilai yang tertera pada setiap soal di dokumen (mis. 2, 3, 5, 10). Jika tidak disebutkan pada soal, gunakan nilai default_points.
 7. ATURAN RUMUS MATEMATIKA, KIMIA, FISIKA & SIMBOL (DILARANG MEMAKAI LATEX):
