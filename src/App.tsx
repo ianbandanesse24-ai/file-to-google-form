@@ -12,6 +12,10 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import mammoth from 'mammoth';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 // Sample presets for instant testing
 const SAMPLE_PRESETS = [
@@ -219,47 +223,107 @@ export default function App() {
     ambiguous_questions: []
   });
 
-  // Client-side fallback parser
+  // Client-side parser (used for presets and HTTP 405 static-preview fallback)
   const parseLocally = (text: string) => {
     try {
-      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-      let title = "Kuis Google Form";
-      let description = "Silakan kerjakan soal berikut dengan jujur.";
-      
+      const rawLines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      let title = 'Kuis Google Form';
+      let description = 'Silakan kerjakan soal berikut dengan teliti.';
+
+      // Check for a separate "KUNCI JAWABAN" section at the bottom
+      const answerKeyMap: Record<number, string> = {};
+      let contentLines = rawLines;
+      const keyHeaderIdx = rawLines.findIndex(l =>
+        /^(kunci\s*jawaban|pembahasan\s*&\s*kunci|kunci\s*:?$)/i.test(l.replace(/[:\-=]/g, ' ').trim())
+      );
+
+      if (keyHeaderIdx !== -1) {
+        const keyLines = rawLines.slice(keyHeaderIdx + 1);
+        contentLines = rawLines.slice(0, keyHeaderIdx);
+        for (const kl of keyLines) {
+          const matches = kl.matchAll(/(\d+)\s*[\.\):\-]\s*([A-Ea-e])\b/g);
+          for (const m of matches) {
+            const qNo = parseInt(m[1], 10);
+            if (!isNaN(qNo)) {
+              answerKeyMap[qNo] = m[2].toUpperCase();
+            }
+          }
+        }
+      }
+
+      // Expand lines that have multiple options on one line (e.g. "A. Satu   B. Dua")
+      const expandedLines: string[] = [];
+      for (const line of contentLines) {
+        if (/^[A-Ea-e][\.\)]\s+/.test(line) && /\s{2,}[B-Eb-e][\.\)]\s+/.test(line)) {
+          const parts = line.split(/\s{2,}(?=[A-Ea-e][\.\)]\s+)/);
+          expandedLines.push(...parts.map(p => p.trim()).filter(Boolean));
+        } else {
+          expandedLines.push(line);
+        }
+      }
+
       const questions: QuestionItem[] = [];
       let currentQ: Partial<QuestionItem> | null = null;
       let currentOptions: string[] = [];
+      let sectionType: 'multiple_choice' | 'short_answer' | 'essay' | null = null;
 
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
+      for (let i = 0; i < expandedLines.length; i++) {
+        const line = expandedLines[i];
         if (line.toLowerCase().startsWith('judul:')) {
           title = line.substring(6).trim();
           continue;
         }
-        if (line.toLowerCase().startsWith('deskripsi:')) {
-          description = line.substring(10).trim();
+        if (line.toLowerCase().startsWith('deskripsi:') || line.toLowerCase().startsWith('petunjuk:')) {
+          description = line.replace(/^(deskripsi|petunjuk):\s*/i, '').trim();
           continue;
         }
 
-        // Match question number like "1.", "2.", etc.
-        const qMatch = line.match(/^(\d+[\.\)]\s*)/);
+        // Detect title from early uppercase header lines before first question
+        if (questions.length === 0 && !currentQ && i < 3 && !/^\d+[\.\)]\s*/.test(line)) {
+          if (title === 'Kuis Google Form' && line.length > 5 && line.length < 120) {
+            title = line;
+            continue;
+          }
+        }
+
+        // Detect section type headers
+        if (/^(I+|A|B|C|\d+)?\.?\s*(soal\s+)?(uraian|esai|essay)\b/i.test(line)) {
+          sectionType = 'essay';
+          continue;
+        }
+        if (/^(I+|A|B|C|\d+)?\.?\s*(soal\s+)?(isian\s+singkat|isian)\b/i.test(line)) {
+          sectionType = 'short_answer';
+          continue;
+        }
+        if (/^(I+|A|B|C|\d+)?\.?\s*(soal\s+)?pilihan\s+ganda\b/i.test(line)) {
+          sectionType = 'multiple_choice';
+          continue;
+        }
+
+        // Match question number like "1.", "2.", "1)"
+        const qMatch = line.match(/^(\d+)[\.\)]\s*(.*)$/);
         if (qMatch) {
           if (currentQ && currentQ.question_text) {
             if (currentOptions.length > 0) {
               currentQ.options = [...currentOptions];
               currentQ.type = 'multiple_choice';
             } else if (!currentQ.type) {
-              currentQ.type = 'short_answer';
+              currentQ.type = sectionType === 'essay' ? 'essay' : 'short_answer';
+            }
+            if (!currentQ.correct_answer && currentQ.number && answerKeyMap[currentQ.number]) {
+              currentQ.correct_answer = answerKeyMap[currentQ.number];
             }
             questions.push(currentQ as QuestionItem);
           }
 
-          const qText = line.replace(/^(\d+[\.\)]\s*)/, '').trim();
+          const parsedNum = parseInt(qMatch[1], 10);
+          const qText = qMatch[2].trim();
           currentQ = {
-            number: questions.length + 1,
+            number: !isNaN(parsedNum) ? parsedNum : questions.length + 1,
             question_text: qText,
-            points: 2
+            points: sectionType === 'essay' ? 0 : 2,
           };
+          if (sectionType === 'essay') currentQ.type = 'essay';
           currentOptions = [];
           continue;
         }
@@ -272,22 +336,22 @@ export default function App() {
         }
 
         // Match kunci
-        if (line.toLowerCase().startsWith('kunci:') && currentQ) {
-          const ans = line.replace(/^kunci:\s*/i, '').trim().toUpperCase();
+        if (/^(kunci|jawaban)\s*:/i.test(line) && currentQ) {
+          const ans = line.replace(/^(kunci|jawaban)\s*:\s*/i, '').trim().toUpperCase();
           currentQ.correct_answer = ans;
           continue;
         }
 
         // Match poin
-        if (line.toLowerCase().startsWith('poin:') && currentQ) {
-          const p = parseInt(line.replace(/^poin:\s*/i, '').trim(), 10);
+        if (/^poin\s*:/i.test(line) && currentQ) {
+          const p = parseInt(line.replace(/^poin\s*:\s*/i, '').trim(), 10);
           if (!isNaN(p)) currentQ.points = p;
           continue;
         }
 
         // Match jenis
-        if (line.toLowerCase().startsWith('jenis:') && currentQ) {
-          const j = line.replace(/^jenis:\s*/i, '').trim().toLowerCase();
+        if (/^jenis\s*:/i.test(line) && currentQ) {
+          const j = line.replace(/^jenis\s*:\s*/i, '').trim().toLowerCase();
           if (j.includes('uraian') || j.includes('essay')) {
             currentQ.type = 'essay';
           } else if (j.includes('isian') || j.includes('singkat')) {
@@ -296,9 +360,15 @@ export default function App() {
           continue;
         }
 
-        // If part of question text continuation
-        if (currentQ && !currentOptions.length && !line.toLowerCase().startsWith('kunci:') && !line.toLowerCase().startsWith('poin:')) {
-          currentQ.question_text += ' ' + line;
+        // Continuation of question text or last option
+        if (currentQ) {
+          if (currentOptions.length > 0) {
+            currentOptions[currentOptions.length - 1] += ' ' + line;
+          } else {
+            currentQ.question_text = currentQ.question_text
+              ? `${currentQ.question_text} ${line}`
+              : line;
+          }
         }
       }
 
@@ -307,7 +377,10 @@ export default function App() {
           currentQ.options = [...currentOptions];
           currentQ.type = 'multiple_choice';
         } else if (!currentQ.type) {
-          currentQ.type = 'short_answer';
+          currentQ.type = sectionType === 'essay' ? 'essay' : 'short_answer';
+        }
+        if (!currentQ.correct_answer && currentQ.number && answerKeyMap[currentQ.number]) {
+          currentQ.correct_answer = answerKeyMap[currentQ.number];
         }
         questions.push(currentQ as QuestionItem);
       }
@@ -316,10 +389,10 @@ export default function App() {
         questions.push({
           number: 1,
           type: 'multiple_choice',
-          question_text: text.substring(0, 100) || 'Pertanyaan contoh',
+          question_text: text.substring(0, 200) || 'Pertanyaan contoh',
           options: ['A. Pilihan A', 'B. Pilihan B', 'C. Pilihan C', 'D. Pilihan D'],
-          correct_answer: 'A',
-          points: 2
+          correct_answer: '',
+          points: 2,
         });
       }
 
@@ -331,7 +404,7 @@ export default function App() {
         show_score: true,
         default_points: 2,
         questions,
-        ambiguous_questions: []
+        ambiguous_questions: [],
       });
     } catch (err) {
       console.error('Local parse error:', err);
@@ -347,6 +420,47 @@ export default function App() {
       bytes[i] = binary.charCodeAt(i);
     }
     return bytes.buffer;
+  };
+
+  const extractTextFromPdfBuffer = async (arrayBuffer: ArrayBuffer): Promise<string> => {
+    const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
+    const pdf = await loadingTask.promise;
+    const pageTexts: string[] = [];
+
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const content = await page.getTextContent();
+      const lines: string[] = [];
+      let currentLine = '';
+      let lastY: number | null = null;
+
+      for (const item of content.items as any[]) {
+        if (!('str' in item)) continue;
+        const y = item.transform ? Math.round(item.transform[5]) : null;
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+          if (currentLine.trim()) lines.push(currentLine.trim());
+          currentLine = item.str;
+        } else {
+          const needsSpace =
+            currentLine &&
+            item.str &&
+            !currentLine.endsWith(' ') &&
+            !item.str.startsWith(' ');
+          currentLine += (needsSpace ? ' ' : '') + item.str;
+        }
+        if (item.hasEOL) {
+          if (currentLine.trim()) lines.push(currentLine.trim());
+          currentLine = '';
+          lastY = null;
+        } else {
+          lastY = y;
+        }
+      }
+      if (currentLine.trim()) lines.push(currentLine.trim());
+      pageTexts.push(lines.join('\n'));
+    }
+
+    return pageTexts.join('\n\n').trim();
   };
 
   const parseWithServer = async (payload: {
@@ -365,17 +479,22 @@ export default function App() {
       });
 
       if (res.status === 405) {
-        // Static/preview host does not serve Express POST /api/* endpoints
+        // Static/preview host does not serve Express POST /api/* endpoints — handle in-browser!
         const lowerName = (payload.fileName || '').toLowerCase();
         const isDocx =
           lowerName.endsWith('.docx') ||
           (payload.mimeType || '').includes('wordprocessingml');
+        const isDoc =
+          !isDocx &&
+          (lowerName.endsWith('.doc') || (payload.mimeType || '').includes('msword'));
+        const isPdf =
+          lowerName.endsWith('.pdf') || (payload.mimeType || '').includes('pdf');
 
         if (payload.rawText) {
           parseLocally(payload.rawText);
           setActiveTab('editor');
           setError(
-            'Catatan (HTTP 405): Server backend AI tidak aktif pada pratinjau statis ini, sehingga teks soal diproses secara lokal di browser.'
+            'Mode Lokal (Pratinjau Statis): Soal diproses otomatis di browser. Periksa hasil pada tab Editor Soal.'
           );
           return;
         }
@@ -393,13 +512,52 @@ export default function App() {
           parseLocally(extracted);
           setActiveTab('editor');
           setError(
-            'Catatan (HTTP 405): Server backend AI tidak aktif pada pratinjau statis ini, sehingga dokumen Word diekstrak dan diproses secara lokal di browser.'
+            'Mode Lokal (Pratinjau Statis): Dokumen Word (.docx) berhasil diekstrak dan diproses langsung di browser.'
+          );
+          return;
+        }
+
+        if (payload.fileData && isPdf) {
+          const arrayBuffer = base64ToArrayBuffer(payload.fileData);
+          const extracted = await extractTextFromPdfBuffer(arrayBuffer);
+          if (!extracted) {
+            throw new Error(
+              'PDF ini tampak berupa hasil scan gambar tanpa teks. Silakan gunakan URL Development (AI Vision) atau salin teks soal ke kotak teks.'
+            );
+          }
+          setRawText(extracted);
+          parseLocally(extracted);
+          setActiveTab('editor');
+          setError(
+            'Mode Lokal (Pratinjau Statis): Dokumen PDF berhasil diekstrak dan diproses langsung di browser.'
+          );
+          return;
+        }
+
+        if (payload.fileData && isDoc) {
+          const arrayBuffer = base64ToArrayBuffer(payload.fileData);
+          const decoder = new TextDecoder('latin1');
+          const extracted = decoder
+            .decode(arrayBuffer)
+            .replace(/[^\x20-\x7E\n\r\t]/g, ' ')
+            .replace(/\s{3,}/g, '\n')
+            .trim();
+          if (!extracted || extracted.length < 20) {
+            throw new Error(
+              'Format .doc lama tidak terbaca sempurna di browser. Simpan ulang sebagai .docx atau .pdf lalu unggah kembali.'
+            );
+          }
+          setRawText(extracted);
+          parseLocally(extracted);
+          setActiveTab('editor');
+          setError(
+            'Mode Lokal (Pratinjau Statis): Dokumen .doc berhasil diekstrak di browser. Silakan periksa hasilnya di Editor Soal.'
           );
           return;
         }
 
         throw new Error(
-          'Gagal memproses paket soal (HTTP 405): Server backend AI tidak aktif pada URL pratinjau statis ini. Gunakan URL Development atau salin teks / unggah file .docx atau .txt.'
+          'Format file tidak didukung pada mode pratinjau statis. Gunakan file .pdf, .docx, .txt, atau tempel teks soal.'
         );
       }
 
