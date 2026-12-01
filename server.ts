@@ -1,6 +1,5 @@
 import express from 'express';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import mammoth from 'mammoth';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
@@ -11,35 +10,18 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Helper to extract text from DOCX/DOC binary buffer
-async function extractTextFromWordBuffer(buffer: Buffer, fileName?: string, mimeType?: string): Promise<string> {
-  const isDocx =
-    fileName?.toLowerCase().endsWith('.docx') ||
-    mimeType?.includes('wordprocessingml');
+const ALLOWED_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+]);
 
-  if (isDocx) {
-    try {
-      const result = await mammoth.extractRawText({ buffer });
-      if (result.value && result.value.trim().length > 0) {
-        return result.value.trim();
-      }
-    } catch (err) {
-      console.warn('Mammoth DOCX extraction failed, falling back to binary text extraction:', err);
-    }
-  }
-
-  // Fallback for legacy .doc (binary Word 97-2003) or malformed files:
-  // Extract readable UTF-8 / Latin-1 / UTF-16LE sequences
-  const utf8Text = buffer.toString('utf8').replace(/[^\p{L}\p{N}\p{P}\p{Z}\n\r\t]/gu, ' ').replace(/\s{3,}/g, '\n');
-  if (utf8Text.trim().length > 40) {
-    return utf8Text.trim();
-  }
-  return buffer.toString('latin1').replace(/[^\x20-\x7E\n\r\t]/g, ' ').replace(/\s{3,}/g, '\n').trim();
-}
-
-function isTransientError(error: any): boolean {
-  const status = error?.status || error?.code;
-  const msg = String(error?.message || '');
+function isTransientError(error: unknown): boolean {
+  const err = error as { status?: number; code?: number | string; message?: string };
+  const status = err?.status || err?.code;
+  const msg = String(err?.message || '');
   return (
     status === 503 ||
     status === 429 ||
@@ -54,172 +36,60 @@ function isTransientError(error: any): boolean {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const SUPERSCRIPT_MAP: Record<string, string> = {
-  '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
-  '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
-  '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', 'n': 'ⁿ', 'i': 'ⁱ',
-};
-
-const SUBSCRIPT_MAP: Record<string, string> = {
-  '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
-  '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
-  '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎',
-  'a': 'ₐ', 'e': 'ₑ', 'i': 'ᵢ', 'n': 'ₙ', 'o': 'ₒ', 'x': 'ₓ',
-};
-
-function toSuperscript(str: string): string {
-  return [...str].map((c) => SUPERSCRIPT_MAP[c] ?? c).join('');
-}
-
-function toSubscript(str: string): string {
-  return [...str].map((c) => SUBSCRIPT_MAP[c] ?? c).join('');
-}
-
-function sanitizeLatexToUnicode(input: string): string {
-  if (!input) return input;
-  let s = input;
-  // Strip LaTeX math delimiters
-  s = s.replace(/\$\$([\s\S]*?)\$\$/g, '$1');
-  s = s.replace(/\$([^$]+?)\$/g, '$1');
-  s = s.replace(/\\\[|\\\]|\\\(|\\\)/g, '');
-  // Common fractions
-  s = s.replace(/\\d?frac\{1\}\{2\}/g, '½');
-  s = s.replace(/\\d?frac\{1\}\{3\}/g, '⅓');
-  s = s.replace(/\\d?frac\{2\}\{3\}/g, '⅔');
-  s = s.replace(/\\d?frac\{1\}\{4\}/g, '¼');
-  s = s.replace(/\\d?frac\{3\}\{4\}/g, '¾');
-  s = s.replace(/\\d?frac\{([^{}]+)\}\{([^{}]+)\}/g, (_m, a, b) => {
-    const cleanA = String(a).trim();
-    const cleanB = String(b).trim();
-    const wrapA = /[+\-\s]/.test(cleanA) ? `(${cleanA})` : cleanA;
-    const wrapB = /[+\-\s]/.test(cleanB) ? `(${cleanB})` : cleanB;
-    return `${wrapA}/${wrapB}`;
-  });
-  // Roots
-  s = s.replace(/\\sqrt\[3\]\{([^{}]+)\}/g, '∛($1)');
-  s = s.replace(/\\sqrt\{([^{}]+)\}/g, (_m, inner) =>
-    inner.length === 1 ? `√${inner}` : `√(${inner})`
-  );
-  // Common symbols
-  const symbolMap: Array<[RegExp, string]> = [
-    [/\\times/g, '×'],
-    [/\\cdot/g, '·'],
-    [/\\div/g, '÷'],
-    [/\\pm/g, '±'],
-    [/\\neq|\\ne(?![a-z])/g, '≠'],
-    [/\\approx/g, '≈'],
-    [/\\leq|\\le(?![a-z])/g, '≤'],
-    [/\\geq|\\ge(?![a-z])/g, '≥'],
-    [/\\infty/g, '∞'],
-    [/\\pi(?![a-z])/g, 'π'],
-    [/\\theta/g, 'θ'],
-    [/\\alpha/g, 'α'],
-    [/\\beta/g, 'β'],
-    [/\\gamma/g, 'γ'],
-    [/\\Delta/g, 'Δ'],
-    [/\\Sigma|\\sum/g, 'Σ'],
-    [/\\int/g, '∫'],
-    [/\\partial/g, '∂'],
-    [/\\nabla/g, '∇'],
-    [/\\in(?![a-z])/g, '∈'],
-    [/\\notin/g, '∉'],
-    [/\\subset/g, '⊂'],
-    [/\\cup/g, '∪'],
-    [/\\cap/g, '∩'],
-    [/\\rightarrow|\\to(?![a-z])/g, '→'],
-    [/\\Rightarrow/g, '⇒'],
-    [/\\Leftrightarrow/g, '⇔'],
-    [/\\rightleftharpoons/g, '⇌'],
-    [/\\forall/g, '∀'],
-    [/\\exists/g, '∃'],
-    [/\\circ|\^\\circ/g, '°'],
-    [/\\mu(?![a-z])/g, 'μ'],
-    [/\\Omega/g, 'Ω'],
-  ];
-  for (const [regex, rep] of symbolMap) {
-    s = s.replace(regex, rep);
+function cleanLatexResponse(raw: string): string {
+  let text = raw.trim();
+  // Remove markdown fenced blocks if present
+  text = text.replace(/^```(?:latex|tex|math)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+  // Remove outer $$ ... $$ or $ ... $ if model wrapped the entire expression
+  if (text.startsWith('$$') && text.endsWith('$$') && text.length > 4) {
+    text = text.slice(2, -2).trim();
+  } else if (text.startsWith('$') && text.endsWith('$') && text.length > 2 && !text.slice(1, -1).includes('$')) {
+    text = text.slice(1, -1).trim();
   }
-  // Superscripts & subscripts
-  s = s.replace(/\^\{([^{}]+)\}/g, (_m, g1) => toSuperscript(g1));
-  s = s.replace(/\^([0-9n])/g, (_m, g1) => toSuperscript(g1));
-  s = s.replace(/_\{([^{}]+)\}/g, (_m, g1) => toSubscript(g1));
-  s = s.replace(/_([0-9a-z])/g, (_m, g1) => toSubscript(g1));
-  return s.trim();
+  return text;
 }
 
-async function generateWithRetryAndFallback(
+async function callGeminiWithFallback(
   ai: GoogleGenAI,
-  contents: any
+  params: {
+    contents: unknown;
+    systemInstruction?: string;
+    jsonSchema?: Record<string, unknown>;
+  }
 ) {
   const attempts: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
     { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
     { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
     { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
   ];
 
-  let lastError: any = null;
+  let lastError: unknown = null;
 
   for (let i = 0; i < attempts.length; i++) {
     const { model, thinkingLevel } = attempts[i];
     try {
+      const config: Record<string, unknown> = {
+        thinkingConfig: { thinkingLevel },
+      };
+      if (params.systemInstruction) {
+        config.systemInstruction = params.systemInstruction;
+      }
+      if (params.jsonSchema) {
+        config.responseMimeType = 'application/json';
+        config.responseSchema = params.jsonSchema;
+      }
+
       const response = await ai.models.generateContent({
         model,
-        contents,
-        config: {
-          thinkingConfig: { thinkingLevel },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              title: { type: Type.STRING },
-              description: { type: Type.STRING },
-              shuffle_questions: { type: Type.BOOLEAN },
-              limit_one_response: { type: Type.BOOLEAN },
-              show_score: { type: Type.BOOLEAN },
-              default_points: { type: Type.INTEGER },
-              questions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    number: { type: Type.INTEGER },
-                    type: { type: Type.STRING },
-                    question_text: { type: Type.STRING },
-                    options: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                    },
-                    matching_rows: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                    },
-                    matching_columns: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                    },
-                    correct_answer: { type: Type.STRING },
-                    points: { type: Type.INTEGER },
-                    image_note: { type: Type.STRING },
-                  },
-                  required: ['number', 'type', 'question_text', 'points'],
-                },
-              },
-              ambiguous_questions: {
-                type: Type.ARRAY,
-                items: { type: Type.INTEGER },
-              },
-            },
-            required: ['title', 'description', 'questions'],
-          },
-        },
+        contents: params.contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
+        config,
       });
       return response;
-    } catch (err: any) {
+    } catch (err) {
       lastError = err;
-      console.warn(`Attempt ${i + 1} with model ${model} failed:`, err?.message || err);
+      console.warn(`Gemini attempt ${i + 1} (${model}) failed:`, (err as Error)?.message || err);
       if (isTransientError(err) && i < attempts.length - 1) {
-        await sleep(700 * (i + 1));
+        await sleep(650 * (i + 1));
         continue;
       }
       if (!isTransientError(err)) {
@@ -233,27 +103,23 @@ async function generateWithRetryAndFallback(
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '25mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+  app.use(express.json({ limit: '15mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-  app.options(['/api/parse-quiz', '/api/parse-quiz/'], (_req, res) => {
-    res.sendStatus(204);
-  });
-
-  // API endpoint to parse exam raw text or uploaded PDF/DOC/DOCX files into structured quiz format using Gemini AI
-  app.post(['/api/parse-quiz', '/api/parse-quiz/'], async (req, res) => {
+  app.post('/api/analyze-math', async (req, res) => {
     try {
-      const { rawText, fileData, mimeType, fileName } = req.body;
-      if (!rawText && !fileData) {
-        return res.status(400).json({ error: 'rawText or fileData is required.' });
+      const { mode, latex, imageData, mimeType, context, task } = req.body ?? {};
+
+      if (typeof mode !== 'string') {
+        return res.status(400).json({ error: 'Parameter "mode" wajib diisi.' });
       }
 
       const apiKey = process.env.GEMINI_API_KEY || '';
       if (!apiKey) {
         return res.status(500).json({
-          error: 'GEMINI_API_KEY is not configured. Please set GEMINI_API_KEY in Settings > Secrets.',
+          error: 'GEMINI_API_KEY belum dikonfigurasi di server. Atur di Settings > Secrets terlebih dahulu.',
         });
       }
 
@@ -266,152 +132,322 @@ async function startServer() {
         },
       });
 
-      const prompt = `
-Anda adalah asisten pembuat kuis Google Form ("File to Google Form") yang ahli menganalisis dan membaca dokumen soal secara menyeluruh.
-Analisis SELURUH isi dokumen atau teks paket soal berikut dari awal sampai akhir tanpa ada yang terlewat, dan ubah menjadi struktur JSON kuis yang siap dimasukkan ke Google Form.
-
-ATURAN UTAMA ANALISIS & PEMETAAN MODEL TES:
-1. Analisis dan petakan model tes setiap soal secara tepat ke salah satu tipe:
-   - "multiple_choice": Pilihan Ganda (opsi pilihan A, B, C, D, E)
-   - "short_answer": Isian Singkat (jawaban singkat kata/angka/frasa)
-   - "matching": Menjodohkan (pasangan baris pernyataan/premis di kiri dan kolom pilihan jawaban di kanan)
-   - "essay": Esai / Uraian (pertanyaan deskriptif/penjelasan panjang)
-   - "true_false": Benar / Salah (pernyataan dengan dua opsi Benar atau Salah)
-2. Ekstrak SEMUA soal secara berurutan sesuai nomor aslinya dari awal hingga akhir dokumen tanpa ada yang terlewat.
-3. Untuk pilihan ganda, ekstrak opsi pilihan A, B, C, D, E secara lengkap.
-4. Untuk soal menjodohkan ("matching"), ekstrak:
-   - matching_rows: daftar pernyataan di baris (mis. ["1. Premis 1", "2. Premis 2", ...])
-   - matching_columns: daftar pilihan jawaban di kolom pasangan (mis. ["A. Opsi A", "B. Opsi B", ...])
-5. Ekstrak KUNCI JAWABAN jika ada di teks/dokumen. Jika tidak ada atau tidak jelas, isi string kosong "". Jangan menebak jika ambigu.
-6. Ekstrak POIN / BOBOT NILAI (points) sesuai dengan nilai yang tertera pada setiap soal di dokumen (mis. 2, 3, 5, 10). Jika tidak disebutkan pada soal, gunakan nilai default_points (mis. 2 untuk pilihan ganda/isian/menjodohkan, 0 untuk uraian).
-7. ATURAN RUMUS MATEMATIKA, KIMIA, FISIKA & SIMBOL (DILARANG MEMAKAI LATEX):
-   - DILARANG keras memakai sintaks LaTeX: tanpa tanda $, $$, \\frac, \\sqrt, \\sum, \\(, \\[, dan sejenisnya (karena Google Form tidak merender LaTeX).
-   - Konversi seluruh rumus, pangkat, indeks, pecahan, akar, reaksi kimia, dan notasi sains menjadi teks biasa dengan simbol Unicode yang rapi:
-     * Pangkat: x², x³, aⁿ, 10⁻³
-     * Indeks bawah: x₁, x₂, aₙ, H₂O, H₂SO₄, Fe³⁺
-     * Akar: √x, ∛x, √(a² + b²)
-     * Pecahan sederhana: ½, ¾, atau a/b; pecahan bertingkat gunakan tanda kurung: (a + b) / (c − d)
-     * Simbol: ± × ÷ ≠ ≈ ≤ ≥ ∞ π θ α β γ Δ Σ ∫ ∂ ∇ ∈ ∉ ⊂ ∪ ∩ → ⇒ ⇔ ∀ ∃ ° ⇌ μ Ω
-8. GAMBAR, DIAGRAM, & TABEL:
-   - Jika ada gambar, grafik, bangun geometri, rangkaian, atau diagram yang tidak dapat direpresentasikan sebagai teks/Unicode, sisipkan tanda "[GAMBAR/TABEL: deskripsi singkat isi gambar/tabel]" di teks soal dan isi field image_note.
-9. Identifikasi nomor soal yang memiliki gambar/tabel/rumus rumit atau kunci jawaban ambigu ke dalam "ambiguous_questions".
-`;
-
-      let contents: any;
-      let extractedPreviewText: string | undefined;
-
-      if (fileData && mimeType) {
-        let base64Content = fileData;
-        if (fileData.includes(',')) {
-          base64Content = fileData.split(',')[1];
+      if (mode === 'transcribe_formula') {
+        if (typeof imageData !== 'string' || !imageData) {
+          return res.status(400).json({ error: 'Data gambar wajib disertakan.' });
+        }
+        const normalizedMime = typeof mimeType === 'string' ? mimeType.toLowerCase().trim() : 'image/png';
+        if (!ALLOWED_IMAGE_MIMES.has(normalizedMime)) {
+          return res.status(400).json({
+            error: `Format gambar "${normalizedMime}" tidak didukung langsung untuk transkripsi visual. Gunakan PNG, JPEG, WEBP, atau GIF.`,
+          });
         }
 
-        const buffer = Buffer.from(base64Content, 'base64');
-        const lowerName = (fileName || '').toLowerCase();
+        const base64Content = imageData.includes(',') ? imageData.split(',')[1] : imageData;
+        const safeMime = normalizedMime === 'image/jpg' ? 'image/jpeg' : normalizedMime;
 
-        if (
-          mimeType.includes('wordprocessingml') ||
-          mimeType.includes('msword') ||
-          mimeType.includes('doc') ||
-          lowerName.endsWith('.docx') ||
-          lowerName.endsWith('.doc')
-        ) {
-          const extractedText = await extractTextFromWordBuffer(buffer, fileName, mimeType);
-          if (!extractedText || extractedText.trim().length < 5) {
-            return res.status(400).json({
-              error: 'Teks pada dokumen Word tidak dapat diekstrak. Pastikan file .docx tidak kosong atau terkunci password.',
-            });
-          }
-          extractedPreviewText = extractedText;
-          contents = `${prompt}\nDOKUMEN PAKET SOAL:\n---\n${extractedText}\n---`;
-        } else if (mimeType.includes('pdf') || lowerName.endsWith('.pdf')) {
-          contents = {
+        const systemInstruction =
+          'Transkripsikan rumus pada gambar ke LaTeX yang valid. Keluarkan HANYA kode LaTeX tanpa penjelasan. Jika ada bagian yang tidak terbaca, tandai dengan \\text{[tidak terbaca]}.';
+
+        const response = await callGeminiWithFallback(ai, {
+          systemInstruction,
+          contents: {
             parts: [
               {
                 inlineData: {
                   data: base64Content,
-                  mimeType: 'application/pdf',
+                  mimeType: safeMime,
                 },
               },
               {
-                text: prompt,
+                text: 'Transkripsikan rumus matematika atau persamaan pada gambar ini ke LaTeX yang valid.',
               },
             ],
-          };
-        } else {
-          const textContent = buffer.toString('utf8');
-          extractedPreviewText = textContent;
-          contents = `${prompt}\nDOKUMEN PAKET SOAL:\n---\n${textContent}\n---`;
+          },
+        });
+
+        const resultLatex = cleanLatexResponse(response.text || '');
+        if (!resultLatex) {
+          return res.status(502).json({ error: 'AI tidak mengembalikan hasil transkripsi.' });
         }
-      } else {
-        contents = `${prompt}\nTEKS PAKET SOAL:\n---\n${rawText}\n---`;
+
+        return res.json({
+          latex: resultLatex,
+          analysis: 'Transkripsi rumus selesai. Silakan periksa dan sunting LaTeX di sebelah kanan bila diperlukan.',
+        });
       }
 
-      const response = await generateWithRetryAndFallback(ai, contents);
+      if (mode === 'describe_diagram') {
+        if (typeof imageData !== 'string' || !imageData) {
+          return res.status(400).json({ error: 'Data gambar wajib disertakan.' });
+        }
+        const normalizedMime = typeof mimeType === 'string' ? mimeType.toLowerCase().trim() : 'image/png';
+        if (!ALLOWED_IMAGE_MIMES.has(normalizedMime)) {
+          return res.status(400).json({
+            error: `Format gambar "${normalizedMime}" tidak didukung langsung untuk analisis AI. Gunakan PNG, JPEG, WEBP, atau GIF.`,
+          });
+        }
 
-      const textResult = response.text;
-      if (!textResult) {
-        throw new Error('No response from Gemini AI');
+        const base64Content = imageData.includes(',') ? imageData.split(',')[1] : imageData;
+        const safeMime = normalizedMime === 'image/jpg' ? 'image/jpeg' : normalizedMime;
+
+        const promptText = [
+          'Analisis gambar diagram, grafik, atau ilustrasi dari dokumen Word ini.',
+          'Berikan deskripsi singkat, padat, dan akurat dalam Bahasa Indonesia.',
+          'Bila gambar memuat data numerik, titik koordinat, label sumbu, atau persamaan matematika, tuliskan pula ringkasan data dan persamaannya (gunakan LaTeX hanya bila relevan di field suggestedLatex).',
+          typeof context === 'string' && context.trim() ? `Konteks paragraf sekitar: ${context.slice(0, 500)}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const response = await callGeminiWithFallback(ai, {
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  data: base64Content,
+                  mimeType: safeMime,
+                },
+              },
+              { text: promptText },
+            ],
+          },
+          jsonSchema: {
+            type: Type.OBJECT,
+            properties: {
+              description: { type: Type.STRING },
+              equationsOrData: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              suggestedLatex: { type: Type.STRING },
+            },
+            required: ['description'],
+          },
+        });
+
+        const parsed = JSON.parse((response.text || '{}').trim());
+        return res.json({
+          analysis: parsed.description || 'Tidak ada deskripsi yang dihasilkan.',
+          equationsOrData: Array.isArray(parsed.equationsOrData) ? parsed.equationsOrData : [],
+          suggestedLatex: parsed.suggestedLatex ? cleanLatexResponse(parsed.suggestedLatex) : '',
+        });
       }
 
-      const normalizeQuestionType = (t: string, q: any): string => {
-        const lower = String(t || '').toLowerCase().trim();
-        if (lower.includes('match') || lower.includes('jodoh') || lower.includes('pasang') || lower.includes('grid')) {
-          return 'matching';
+      if (mode === 'analyze_latex') {
+        if (typeof latex !== 'string' || !latex.trim()) {
+          return res.status(400).json({ error: 'Kode LaTeX tidak boleh kosong.' });
         }
-        if (lower.includes('short') || lower.includes('isian') || lower.includes('singkat')) {
-          return 'short_answer';
-        }
-        if (lower.includes('essay') || lower.includes('esai') || lower.includes('uraian') || lower.includes('paragraph')) {
-          return 'essay';
-        }
-        if (lower.includes('true') || lower.includes('benar')) {
-          return 'true_false';
-        }
-        if (lower.includes('multi') || lower.includes('pilihan') || lower.includes('ganda')) {
-          return 'multiple_choice';
-        }
-        if (Array.isArray(q?.matching_rows) && q.matching_rows.length > 0) return 'matching';
-        if (Array.isArray(q?.options) && q.options.length > 0) return 'multiple_choice';
+
+        const actionInstruction =
+          task === 'verify'
+            ? 'Periksa kebenaran matematis serta sintaks LaTeX dari rumus ini. Jika ada kesalahan tanda, sintaks KaTeX, atau kekeliruan matematis, perbaiki.'
+            : task === 'fix'
+              ? 'Perbaiki sintaks LaTeX rumus ini agar valid untuk KaTeX dan rapi secara tipografi matematika.'
+              : 'Jelaskan arti rumus matematika ini secara ringkas dalam Bahasa Indonesia, periksa validitas sintaks LaTeX/KaTeX-nya, dan berikan perbaikan LaTeX bila ada yang kurang tepat.';
+
+        const promptText = [
+          actionInstruction,
+          `Rumus LaTeX: ${latex.slice(0, 4000)}`,
+          typeof context === 'string' && context.trim() ? `Konteks dokumen: ${context.slice(0, 500)}` : '',
+          'Jawab dalam JSON dengan:',
+          '- explanation: penjelasan ringkas dalam Bahasa Indonesia (maksimal 4-6 kalimat).',
+          '- isValid: boolean apakah rumus & sintaks LaTeX sudah benar.',
+          '- suggestedLatex: kode LaTeX hasil perbaikan atau versi yang lebih bersih (tanpa tanda $ pembungkus). Jika sudah sempurna, kembalikan rumus aslinya.',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const response = await callGeminiWithFallback(ai, {
+          contents: promptText,
+          jsonSchema: {
+            type: Type.OBJECT,
+            properties: {
+              explanation: { type: Type.STRING },
+              isValid: { type: Type.BOOLEAN },
+              suggestedLatex: { type: Type.STRING },
+            },
+            required: ['explanation', 'isValid', 'suggestedLatex'],
+          },
+        });
+
+        const parsed = JSON.parse((response.text || '{}').trim());
+        return res.json({
+          analysis: parsed.explanation || 'Analisis selesai.',
+          isValid: typeof parsed.isValid === 'boolean' ? parsed.isValid : true,
+          suggestedLatex: parsed.suggestedLatex ? cleanLatexResponse(parsed.suggestedLatex) : latex,
+        });
+      }
+
+      return res.status(400).json({ error: `Mode analisis "${mode}" tidak dikenali.` });
+    } catch (error: unknown) {
+      console.error('Error in /api/analyze-math:', error);
+      const err = error as { status?: number; message?: string };
+      const status = typeof err?.status === 'number' ? err.status : isTransientError(error) ? 503 : 500;
+      const message =
+        status === 503
+          ? 'Layanan Gemini AI sedang sibuk sementara (503). Silakan coba lagi beberapa detik lagi.'
+          : err?.message || 'Gagal memproses permintaan Analisis AI.';
+      return res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/generate-quiz', async (req, res) => {
+    try {
+      const { documentText, fileName, quizMode = 'auto', questionCount = 5, allowedTypes } = req.body ?? {};
+
+      if (typeof documentText !== 'string' || !documentText.trim()) {
+        return res.status(400).json({ error: 'Konten dokumen kosong, tidak dapat dijadikan kuis.' });
+      }
+
+      const apiKey = process.env.GEMINI_API_KEY || '';
+      if (!apiKey) {
+        return res.status(500).json({
+          error: 'GEMINI_API_KEY belum dikonfigurasi di server. Atur di Settings > Secrets terlebih dahulu.',
+        });
+      }
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const modeInstruction =
+        quizMode === 'extract'
+          ? 'MODE EKSTRAK: Dokumen ini adalah naskah soal. Ekstrak SEMUA soal secara berurutan dari awal sampai akhir lengkap dengan nomor soal, opsi pilihan jawaban, pasangan menjodohkan, kunci jawaban (jika tertulis), dan poin/bobot.'
+          : quizMode === 'generate'
+            ? `MODE BUAT SOAL: Dokumen ini adalah bahan/materi ajar. Buatlah ${Math.min(20, Math.max(2, Number(questionCount) || 5))} soal kuis berkualitas dari materi tersebut (mencakup variasi tipe soal yang diminta: ${Array.isArray(allowedTypes) && allowedTypes.length > 0 ? allowedTypes.join(', ') : 'multiple_choice, short_answer, matching, essay'}). Sertakan kunci jawaban dan poin.`
+            : `MODE DETEKSI CERDAS: Periksa apakah dokumen berisi soal ujian/latihan yang sudah ada. Jika SUDAH berisi butir soal, ekstrak seluruh soal tersebut secara utuh ("sourceMode": "extracted"). Jika dokumen hanya berisi materi/catatan tanpa butir soal, buatlah ${Math.min(15, Math.max(3, Number(questionCount) || 5))} butir soal kuis yang relevan dan akurat dari materi tersebut ("sourceMode": "generated") dengan variasi tipe: multiple_choice, short_answer, matching, dan essay.`;
+
+      const prompt = `
+Anda adalah mesin pembuat kuis Google Form ("Word Math Reader -> Kuis") yang ahli membaca dokumen matematika, sains, dan soal ujian.
+Nama file sumber: ${typeof fileName === 'string' ? fileName.slice(0, 120) : 'Dokumen.docx'}
+
+${modeInstruction}
+
+ATURAN PEMETAAN MODEL TES & FORMAT:
+1. Petakan setiap soal ke salah satu tipe persis berikut:
+   - "multiple_choice": Pilihan Ganda (isi options mis. ["A. ...", "B. ...", "C. ...", "D. ..."])
+   - "short_answer": Isian Singkat (jawaban singkat berupa angka/kata/frasa)
+   - "matching": Menjodohkan (isi matching_rows untuk daftar pernyataan kiri dan matching_columns untuk daftar pilihan kanan)
+   - "essay": Esai / Uraian (pertanyaan uraian panjang)
+   - "true_false": Benar / Salah (opsi ["Benar", "Salah"])
+2. DILARANG memakai sintaks LaTeX (tanpa $, $$, \\frac, \\sqrt, \\sum, \\(, \\[) karena Google Form tidak merender LaTeX. Gunakan teks biasa dan simbol Unicode rapi: x², x₁, √(a² + b²), ½, ¾, ±, ×, ÷, ≠, ≈, ≤, ≥, ∞, π, θ, α, β, Δ, Σ, ∫, →, °, H₂O.
+3. Jika ada penanda gambar seperti [[GAMBAR_FILE:img-1]] di teks dokumen dan gambar itu relevan dengan suatu soal, isi field "image_ref" dengan ID tersebut (mis. "img-1") lalu HAPUS tag [[GAMBAR_FILE:...]] dari teks soal.
+4. Tetapkan poin ("points") sesuai bobot di dokumen, atau nilai wajar (mis. 10 untuk pilihan ganda/isian/menjodohkan, 20 untuk esai).
+5. Gunakan Bahasa Indonesia yang jelas dan rapi.
+
+ISI DOKUMEN WORD:
+---
+${documentText.slice(0, 45000)}
+---
+`;
+
+      const response = await callGeminiWithFallback(ai, {
+        contents: prompt,
+        jsonSchema: {
+          type: Type.OBJECT,
+          properties: {
+            sourceMode: { type: Type.STRING },
+            summaryNote: { type: Type.STRING },
+            settings: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                description: { type: Type.STRING },
+                shuffle_questions: { type: Type.BOOLEAN },
+                limit_one_response: { type: Type.BOOLEAN },
+                show_score: { type: Type.BOOLEAN },
+                default_points: { type: Type.INTEGER },
+              },
+              required: ['title', 'description'],
+            },
+            questions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  number: { type: Type.INTEGER },
+                  type: { type: Type.STRING },
+                  question_text: { type: Type.STRING },
+                  options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  matching_rows: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  matching_columns: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  correct_answer: { type: Type.STRING },
+                  points: { type: Type.INTEGER },
+                  image_ref: { type: Type.STRING },
+                  image_note: { type: Type.STRING },
+                },
+                required: ['number', 'type', 'question_text', 'points'],
+              },
+            },
+          },
+          required: ['settings', 'questions'],
+        },
+      });
+
+      const rawJson = (response.text || '{}').trim();
+      const parsed = JSON.parse(rawJson);
+
+      const normalizeType = (t: string, q: Record<string, unknown>) => {
+        const lower = String(t || '').toLowerCase();
+        if (lower.includes('match') || lower.includes('jodoh')) return 'matching';
+        if (lower.includes('short') || lower.includes('isian') || lower.includes('singkat')) return 'short_answer';
+        if (lower.includes('essay') || lower.includes('esai') || lower.includes('uraian')) return 'essay';
+        if (lower.includes('true') || lower.includes('benar')) return 'true_false';
+        if (lower.includes('multi') || lower.includes('pilihan') || lower.includes('ganda')) return 'multiple_choice';
+        if (Array.isArray(q.matching_rows) && q.matching_rows.length > 0) return 'matching';
+        if (Array.isArray(q.options) && q.options.length > 0) return 'multiple_choice';
         return 'short_answer';
       };
 
-      const parsedData = JSON.parse(textResult.trim());
-      if (Array.isArray(parsedData.questions)) {
-        parsedData.questions = parsedData.questions.map((q: any) => ({
-          ...q,
-          type: normalizeQuestionType(q.type, q),
-          question_text: sanitizeLatexToUnicode(q.question_text || ''),
-          options: Array.isArray(q.options)
-            ? q.options.map((opt: string) => sanitizeLatexToUnicode(opt))
-            : q.options,
-          matching_rows: Array.isArray(q.matching_rows)
-            ? q.matching_rows.map((row: string) => sanitizeLatexToUnicode(row))
-            : q.matching_rows,
-          matching_columns: Array.isArray(q.matching_columns)
-            ? q.matching_columns.map((col: string) => sanitizeLatexToUnicode(col))
-            : q.matching_columns,
-        }));
-      }
+      const questions = Array.isArray(parsed.questions)
+        ? parsed.questions.map((q: Record<string, unknown>, idx: number) => ({
+            id: `q-${Date.now()}-${idx + 1}`,
+            number: typeof q.number === 'number' ? q.number : idx + 1,
+            type: normalizeType(String(q.type || ''), q),
+            question_text: String(q.question_text || '').replace(/\[\[GAMBAR_FILE:[^\]]+\]\]/g, '').trim(),
+            options: Array.isArray(q.options) ? q.options.map((o) => String(o)) : [],
+            matching_rows: Array.isArray(q.matching_rows) ? q.matching_rows.map((r) => String(r)) : [],
+            matching_columns: Array.isArray(q.matching_columns) ? q.matching_columns.map((c) => String(c)) : [],
+            correct_answer: String(q.correct_answer || ''),
+            points: typeof q.points === 'number' ? q.points : 10,
+            image_ref: typeof q.image_ref === 'string' && q.image_ref ? q.image_ref : undefined,
+            image_note: typeof q.image_note === 'string' && q.image_note ? q.image_note : undefined,
+          }))
+        : [];
+
       return res.json({
-        ...parsedData,
-        title: sanitizeLatexToUnicode(parsedData.title || ''),
-        description: sanitizeLatexToUnicode(parsedData.description || ''),
-        extractedText: extractedPreviewText,
+        sourceMode: parsed.sourceMode === 'extracted' ? 'extracted' : 'generated',
+        summaryNote: typeof parsed.summaryNote === 'string' ? parsed.summaryNote : '',
+        settings: {
+          title: parsed.settings?.title || `Kuis — ${String(fileName || 'Dokumen').replace(/\.docx$/i, '')}`,
+          description: parsed.settings?.description || 'Kuis dihasilkan otomatis dari Word Math Reader.',
+          shuffle_questions: Boolean(parsed.settings?.shuffle_questions ?? false),
+          limit_one_response: Boolean(parsed.settings?.limit_one_response ?? false),
+          show_score: Boolean(parsed.settings?.show_score ?? true),
+          default_points: Number(parsed.settings?.default_points) || 10,
+        },
+        questions,
       });
-    } catch (error: any) {
-      console.error('Error parsing quiz with Gemini:', error);
-      const status = typeof error?.status === 'number' ? error.status : isTransientError(error) ? 503 : 500;
+    } catch (error: unknown) {
+      console.error('Error in /api/generate-quiz:', error);
+      const err = error as { status?: number; message?: string };
+      const status = typeof err?.status === 'number' ? err.status : isTransientError(error) ? 503 : 500;
       const message =
         status === 503
-          ? 'Server AI sedang mengalami lonjakan permintaan sementara (503). Silakan tunggu beberapa detik lalu coba lagi.'
-          : error?.message || 'Failed to parse quiz document.';
+          ? 'Layanan Gemini AI sedang sibuk sementara (503). Silakan coba lagi beberapa detik lagi.'
+          : err?.message || 'Gagal mengonversi dokumen menjadi kuis.';
       return res.status(status).json({ error: message });
     }
   });
 
   app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'API endpoint not found.' });
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
   });
 
   // Vite middleware for development

@@ -1,1754 +1,1035 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
-import React, { useState } from 'react';
-import { 
-  Sparkles, Code, FileText, CheckCircle2, Copy, Download, 
-  Settings, Plus, Trash2, Edit3, AlertCircle, BookOpen, 
-  HelpCircle, Layers, Check, RefreshCw, FileCode, ChevronRight,
-  HelpCircle as HelpIcon, Play, ExternalLink, FileUp, FileCheck
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  Download,
+  FileCode2,
+  FileJson,
+  FileText,
+  FileUp,
+  FlaskConical,
+  Image as ImageIcon,
+  ListChecks,
+  RotateCcw,
+  Search,
+  Sparkles,
+  UploadCloud,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import mammoth from 'mammoth';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { KatexMath } from './components/KatexMath';
+import { AiAnalysisModal, AiModalTarget } from './components/AiAnalysisModal';
+import { QuizBuilderPanel } from './components/QuizBuilderPanel';
+import { parseDocxBuffer, ParseProgress } from './lib/docxParser';
+import { exportToHtml, exportToJson, exportToMarkdown } from './lib/exporters';
+import { buildSampleDocxBuffer } from './lib/sampleDocx';
+import {
+  DocumentBlock,
+  ImageRun,
+  InlineRun,
+  ParsedDocument,
+  TextRun,
+} from './types/document';
+import { GeneratedQuiz } from './types/quiz';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
-// Sample presets for instant testing
-const SAMPLE_PRESETS = [
-  {
-    id: 'math-8',
-    name: 'Paket Lengkap 4 Tipe Soal (PG, Isian, Menjodohkan, Esai)',
-    category: 'Matematika Kelas 8',
-    text: `Judul: Ulangan Harian Matematika Kelas 8 - Aljabar & Persamaan
-Deskripsi: Kerjakan seluruh bagian soal (Pilihan Ganda, Isian Singkat, Menjodohkan, dan Esai/Uraian) dengan teliti.
-
-I. Soal Pilihan Ganda
-1. Bentuk sederhana dari 3(2x - 5) + 4(x + 2) adalah...
-A. 10x - 7
-B. 10x - 15
-C. 6x - 7
-D. 10x + 7
-E. 6x + 7
-Kunci: A
-Poin: 2
-
-II. Soal Isian Singkat
-2. Nilai x yang memenuhi persamaan 2(x + 3) = 3x - 4 adalah...
-Jenis: isian singkat
-Kunci: 10
-Poin: 2
-
-III. Soal Menjodohkan
-3. Jodohkan bentuk aljabar di kolom kiri dengan hasil penjabaran yang tepat di kolom kanan!
-Jenis: menjodohkan
-Baris: 1. (x + 2)(x + 3) | 2. (x - 4)(x + 2) | 3. (2x + 1)(x - 3)
-Kolom: A. 2x² - 5x - 3 | B. x² + 5x + 6 | C. x² - 2x - 8
-Kunci: 1-B, 2-C, 3-A
-Poin: 3
-
-IV. Soal Uraian / Esai
-4. Sebutkan rumus umum persamaan garis lurus dan jelaskan komponen gradiennya!
-Jenis: uraian
-Poin: 5`
-  },
-  {
-    id: 'bio-11',
-    name: 'Ujian Biologi - Sistem Koordinasi & Ekskresi',
-    category: 'Biologi',
-    text: `Judul: Ujian Biologi Kelas 11 - Sistem Saraf dan Ginjal
-Deskripsi: Pilihlah jawaban yang paling benar untuk setiap soal pilihan ganda di bawah ini.
-
-1. Bagian neuron yang berfungsi membawa impuls saraf menjauhi badan sel adalah...
-A. Dendrit
-B. Akson / Neurit
-C. Sinapsis
-D. Sel Schwann
-E. Nodus Ranvier
-Kunci: B
-Poin: 2
-
-2. Hormon yang berfungsi mengatur kadar gula darah dengan cara mengubah glukosa menjadi glikogen adalah...
-A. Adrenalin
-B. Insulin
-C. Tiroksin
-D. Insulin dan Glukagon
-E. Estrogen
-Kunci: B
-Poin: 2
-
-3. [GAMBAR/TABEL: Skema Nefron Ginjal] Proses penyerapan kembali zat-zat yang masih berguna bagi tubuh (reabsorpsi) terjadi di bagian...
-A. Glomerulus
-B. Tubulus Kontortus Proksimal
-C. Lengkung Henle
-D. Tubulus Kolektivus
-E. Kapsula Bowman
-Kunci: B
-Poin: 2
-
-4. Tuliskan 3 fungsi utama hati sebagai alat ekskresi dalam metabolisme tubuh manusia!
-Jenis: uraian
-Poin: 5`
-  },
-  {
-    id: 'history-nat',
-    name: 'Kuis Sejarah - Perjuangan Kemerdekaan',
-    category: 'Sejarah',
-    text: `Judul: Kuis Sejarah Nasional - Detik-Detik Proklamasi
-Deskripsi: Evaluasi pemahaman materi sejarah nasional Indonesia.
-
-1. Peristiwa Rengasdengklok pada tanggal 16 Agustus 1945 dilatarbelakangi oleh...
-A. Desakan golongan muda agar Soekarno-Hatta segera memproklamasikan kemerdekaan tanpa menunggu PPKI
-B. Perintah tentara Jepang untuk menangkap para pemimpin bangsa
-C. Perundingan rahasia antara sekutu dan tokoh pergerakan
-D. Rencana pembentukan kabinet pertama Republik Indonesia
-E. Pengunduran diri Jenderal Koiso dari pemerintahan Jepang
-Kunci: A
-Poin: 2
-
-2. Naskah Proklamasi Kemerdekaan Indonesia diketik oleh...
-A. Sayuti Melik
-B. Ahmad Soebardjo
-C. Sukarni
-D. B.M. Diah
-E. Fatmawati
-Kunci: A
-Poin: 2
-
-3. Siapakah tokoh yang menjahit Bendera Pusaka Sang Saka Merah Putih?
-A. Cut Nyak Dien
-B. R.A. Kartini
-C. Fatmawati Soekarno
-D. SK Trimurti
-E. Maria Ulfah
-Kunci: C
-Poin: 2`
-  }
-];
-
-interface QuestionItem {
-  number: number;
-  type: 'multiple_choice' | 'short_answer' | 'essay' | 'true_false' | 'matching';
-  question_text: string;
-  options?: string[];
-  matching_rows?: string[];
-  matching_columns?: string[];
-  correct_answer?: string;
-  points: number;
-  image_note?: string;
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-interface QuizData {
-  title: string;
-  description: string;
-  shuffle_questions: boolean;
-  limit_one_response: boolean;
-  show_score: boolean;
-  default_points: number;
-  questions: QuestionItem[];
-  ambiguous_questions: number[];
+function triggerFileDownload(content: string, fileName: string, mimeType: string) {
+  const blob = new Blob([content], { type: `${mimeType};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
-export default function App() {
-  const [rawText, setRawText] = useState(SAMPLE_PRESETS[0].text);
-  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
-  const [uploadedFilePayload, setUploadedFilePayload] = useState<{
-    fileData: string;
-    mimeType: string;
-    fileName: string;
-  } | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'editor' | 'preview' | 'script'>('script');
-  const [copied, setCopied] = useState(false);
+export function App() {
+  const [doc, setDoc] = useState<ParsedDocument | null>(null);
+  const [parsing, setParsing] = useState(false);
+  const [progress, setProgress] = useState<ParseProgress>({ percent: 0, stage: '' });
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
-  const [typeFilter, setTypeFilter] = useState<'all' | 'multiple_choice' | 'short_answer' | 'matching' | 'essay'>('all');
+  const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedExport, setCopiedExport] = useState<string | null>(null);
+  const [formulaFilter, setFormulaFilter] = useState<'all' | 'display' | 'inline'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mobileTab, setMobileTab] = useState<'preview' | 'formulas'>('preview');
+  const [aiTarget, setAiTarget] = useState<AiModalTarget | null>(null);
+  const [workspaceView, setWorkspaceView] = useState<'reader' | 'quiz'>('reader');
+  const [generatedQuiz, setGeneratedQuiz] = useState<GeneratedQuiz | null>(null);
+  const [quizTriggerCount, setQuizTriggerCount] = useState(0);
 
-  // Quiz state
-  const [quizData, setQuizData] = useState<QuizData>({
-    title: 'Ulangan Harian Matematika Kelas 8 - Aljabar & Persamaan',
-    description: 'Kerjakan seluruh bagian soal (Pilihan Ganda, Isian Singkat, Menjodohkan, dan Esai/Uraian) dengan teliti.',
-    shuffle_questions: true,
-    limit_one_response: true,
-    show_score: true,
-    default_points: 2,
-    questions: [
-      {
-        number: 1,
-        type: 'multiple_choice',
-        question_text: 'Bentuk sederhana dari 3(2x - 5) + 4(x + 2) adalah...',
-        options: ['A. 10x - 7', 'B. 10x - 15', 'C. 6x - 7', 'D. 10x + 7', 'E. 6x + 7'],
-        correct_answer: 'A',
-        points: 2
-      },
-      {
-        number: 2,
-        type: 'short_answer',
-        question_text: 'Nilai x yang memenuhi persamaan 2(x + 3) = 3x - 4 adalah...',
-        correct_answer: '10',
-        points: 2
-      },
-      {
-        number: 3,
-        type: 'matching',
-        question_text: 'Jodohkan bentuk aljabar di kolom kiri dengan hasil penjabaran yang tepat di kolom kanan!',
-        matching_rows: [
-          '1. (x + 2)(x + 3)',
-          '2. (x - 4)(x + 2)',
-          '3. (2x + 1)(x - 3)'
-        ],
-        matching_columns: [
-          'A. 2x² - 5x - 3',
-          'B. x² + 5x + 6',
-          'C. x² - 2x - 8'
-        ],
-        correct_answer: '1-B, 2-C, 3-A',
-        points: 3
-      },
-      {
-        number: 4,
-        type: 'essay',
-        question_text: 'Sebutkan rumus umum persamaan garis lurus dan jelaskan komponen gradiennya!',
-        points: 5
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const formulaCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const formulaMap = useMemo(() => {
+    const map = new Map<string, { latex: string; index: number }>();
+    if (!doc) return map;
+    for (const f of doc.formulas) {
+      map.set(f.id, { latex: f.latex, index: f.index });
+    }
+    return map;
+  }, [doc]);
+
+  const filteredFormulas = useMemo(() => {
+    if (!doc) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return doc.formulas.filter((f) => {
+      if (formulaFilter === 'display' && !f.displayMode) return false;
+      if (formulaFilter === 'inline' && f.displayMode) return false;
+      if (!q) return true;
+      return (
+        f.latex.toLowerCase().includes(q) ||
+        f.sourceLocation.toLowerCase().includes(q) ||
+        f.contextText.toLowerCase().includes(q)
+      );
+    });
+  }, [doc, formulaFilter, searchQuery]);
+
+  const processBuffer = useCallback(async (buffer: ArrayBuffer, fileName: string) => {
+    setParsing(true);
+    setErrorMsg(null);
+    setSelectedFormulaId(null);
+    setGeneratedQuiz(null);
+    setWorkspaceView('reader');
+    setProgress({ percent: 5, stage: 'Memulai pembacaan dokumen...' });
+
+    try {
+      const parsed = await parseDocxBuffer(buffer, fileName, (p) => setProgress(p));
+      setDoc(parsed);
+      if (parsed.formulas.length > 0) {
+        setSelectedFormulaId(parsed.formulas[0].id);
       }
-    ],
-    ambiguous_questions: []
-  });
+    } catch (err) {
+      setDoc(null);
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan yang tidak terduga saat membaca file .docx.'
+      );
+    } finally {
+      setParsing(false);
+    }
+  }, []);
 
-  const normalizeQuestionType = (t: string, q?: Partial<QuestionItem>): QuestionItem['type'] => {
-    const lower = String(t || '').toLowerCase().trim();
-    if (lower.includes('match') || lower.includes('jodoh') || lower.includes('pasang') || lower.includes('grid')) {
-      return 'matching';
+  const handleFileSelected = useCallback(
+    async (file: File | null | undefined) => {
+      if (!file) return;
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.doc') && !lower.endsWith('.docx')) {
+        setErrorMsg(
+          'File berformat .doc (Word 97–2003) lama tidak didukung oleh parser XML .docx. Buka di Microsoft Word lalu pilih "Save As" -> "Word Document (.docx)".'
+        );
+        return;
+      }
+      if (!lower.endsWith('.docx')) {
+        setErrorMsg(
+          `Format file "${file.name}" bukan .docx. Silakan pilih dokumen Microsoft Word berakhiran .docx.`
+        );
+        return;
+      }
+      const buffer = await file.arrayBuffer();
+      await processBuffer(buffer, file.name);
+    },
+    [processBuffer]
+  );
+
+  const handleLoadSample = async () => {
+    setErrorMsg(null);
+    setParsing(true);
+    setProgress({ percent: 10, stage: 'Menyiapkan dokumen contoh .docx...' });
+    try {
+      const { buffer, fileName } = await buildSampleDocxBuffer();
+      await processBuffer(buffer, fileName);
+    } catch (err) {
+      setParsing(false);
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat dokumen contoh.');
     }
-    if (lower.includes('short') || lower.includes('isian') || lower.includes('singkat')) {
-      return 'short_answer';
-    }
-    if (lower.includes('essay') || lower.includes('esai') || lower.includes('uraian') || lower.includes('paragraph')) {
-      return 'essay';
-    }
-    if (lower.includes('true') || lower.includes('benar')) {
-      return 'true_false';
-    }
-    if (lower.includes('multi') || lower.includes('pilihan') || lower.includes('ganda')) {
-      return 'multiple_choice';
-    }
-    if (q?.matching_rows && q.matching_rows.length > 0) return 'matching';
-    if (q?.options && q.options.length > 0) return 'multiple_choice';
-    return 'short_answer';
   };
 
-  // Client-side parser (used for presets and HTTP 405 static-preview fallback)
-  const parseLocally = (text: string) => {
-    try {
-      const rawLines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-      let title = 'Kuis Google Form';
-      let description = 'Silakan kerjakan soal berikut dengan teliti.';
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    void handleFileSelected(file);
+  };
 
-      // Check for a separate "KUNCI JAWABAN" section at the bottom
-      const answerKeyMap: Record<number, string> = {};
-      let contentLines = rawLines;
-      const keyHeaderIdx = rawLines.findIndex(l =>
-        /^(kunci\s*jawaban|pembahasan\s*&\s*kunci|kunci\s*:?$)/i.test(l.replace(/[:\-=]/g, ' ').trim())
-      );
+  const handleSelectFormula = (formulaId: string) => {
+    setSelectedFormulaId(formulaId);
+    setMobileTab('formulas');
+    setTimeout(() => {
+      formulaCardRefs.current[formulaId]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    }, 60);
+  };
 
-      if (keyHeaderIdx !== -1) {
-        const keyLines = rawLines.slice(keyHeaderIdx + 1);
-        contentLines = rawLines.slice(0, keyHeaderIdx);
-        for (const kl of keyLines) {
-          const matches = kl.matchAll(/(\d+)\s*[\.\):\-]\s*([A-Ea-e])\b/g);
-          for (const m of matches) {
-            const qNo = parseInt(m[1], 10);
-            if (!isNaN(qNo)) {
-              answerKeyMap[qNo] = m[2].toUpperCase();
-            }
-          }
+  const handleCopyLatex = async (id: string, latex: string) => {
+    await navigator.clipboard.writeText(latex);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
+  };
+
+  const handleUpdateFormulaLatex = (formulaId: string, newLatex: string) => {
+    setDoc((prev) => {
+      if (!prev) return prev;
+
+      const updateRuns = (runs: InlineRun[]): InlineRun[] =>
+        runs.map((r) => (r.type === 'math' && r.id === formulaId ? { ...r, latex: newLatex } : r));
+
+      const updateBlock = (b: DocumentBlock): DocumentBlock => {
+        if (b.type === 'mathBlock' && b.formulaId === formulaId) {
+          return { ...b, latex: newLatex };
         }
-      }
-
-      // Expand lines that have multiple options on one line (e.g. "A. Satu   B. Dua")
-      const expandedLines: string[] = [];
-      for (const line of contentLines) {
-        if (/^[A-Ea-e][\.\)]\s+/.test(line) && /\s{2,}[B-Eb-e][\.\)]\s+/.test(line)) {
-          const parts = line.split(/\s{2,}(?=[A-Ea-e][\.\)]\s+)/);
-          expandedLines.push(...parts.map(p => p.trim()).filter(Boolean));
-        } else {
-          expandedLines.push(line);
+        if (b.type === 'paragraph' || b.type === 'heading' || b.type === 'listItem') {
+          return { ...b, runs: updateRuns(b.runs) };
         }
-      }
-
-      const questions: QuestionItem[] = [];
-      let currentQ: Partial<QuestionItem> | null = null;
-      let currentOptions: string[] = [];
-      let currentRows: string[] = [];
-      let currentCols: string[] = [];
-      let sectionType: QuestionItem['type'] | null = null;
-
-      const finalizeCurrentQuestion = () => {
-        if (!currentQ || !currentQ.question_text) return;
-        if (currentRows.length > 0 || currentCols.length > 0 || currentQ.type === 'matching') {
-          currentQ.type = 'matching';
-          currentQ.matching_rows = currentRows.length > 0 ? [...currentRows] : ['1. Pernyataan 1', '2. Pernyataan 2'];
-          currentQ.matching_columns = currentCols.length > 0 ? [...currentCols] : ['A. Pasangan A', 'B. Pasangan B'];
-        } else if (currentOptions.length > 0) {
-          currentQ.options = [...currentOptions];
-          const isTrueFalse =
-            currentOptions.length === 2 &&
-            currentOptions.some(o => /\bbenar\b/i.test(o)) &&
-            currentOptions.some(o => /\bsalah\b/i.test(o));
-          currentQ.type = isTrueFalse ? 'true_false' : 'multiple_choice';
-        } else if (!currentQ.type) {
-          currentQ.type = sectionType || 'short_answer';
+        if (b.type === 'table') {
+          return {
+            ...b,
+            rows: b.rows.map((row) =>
+              row.map((cell) => ({
+                ...cell,
+                blocks: cell.blocks.map(updateBlock),
+              }))
+            ),
+          };
         }
-        if (!currentQ.correct_answer && currentQ.number && answerKeyMap[currentQ.number]) {
-          currentQ.correct_answer = answerKeyMap[currentQ.number];
-        }
-        questions.push(currentQ as QuestionItem);
+        return b;
       };
 
-      for (let i = 0; i < expandedLines.length; i++) {
-        const line = expandedLines[i];
-        if (line.toLowerCase().startsWith('judul:')) {
-          title = line.substring(6).trim();
-          continue;
-        }
-        if (line.toLowerCase().startsWith('deskripsi:') || line.toLowerCase().startsWith('petunjuk:')) {
-          description = line.replace(/^(deskripsi|petunjuk):\s*/i, '').trim();
-          continue;
-        }
+      return {
+        ...prev,
+        blocks: prev.blocks.map(updateBlock),
+        formulas: prev.formulas.map((f) =>
+          f.id === formulaId
+            ? { ...f, latex: newLatex, isEdited: newLatex !== f.originalLatex }
+            : f
+        ),
+      };
+    });
+  };
 
-        // Detect title from early header lines before first question
-        if (questions.length === 0 && !currentQ && i < 3 && !/^\d+[\.\)]\s*/.test(line) && !/^(I+|A|B|C|D)\.?\s+/i.test(line)) {
-          if (title === 'Kuis Google Form' && line.length > 5 && line.length < 120) {
-            title = line;
-            continue;
-          }
-        }
+  const handleAddTranscribedFormula = (latex: string, sourceLabel: string) => {
+    setDoc((prev) => {
+      if (!prev) return prev;
+      const nextIdx = prev.formulas.length + 1;
+      const newId = `formula-ai-${Date.now()}`;
+      const nextFormulas = [
+        ...prev.formulas,
+        {
+          id: newId,
+          index: nextIdx,
+          latex,
+          originalLatex: latex,
+          originalOmml: '',
+          displayMode: true,
+          contextText: sourceLabel,
+          sourceLocation: sourceLabel,
+          isEdited: false,
+        },
+      ];
+      return {
+        ...prev,
+        formulas: nextFormulas,
+        stats: {
+          ...prev.stats,
+          formulas: nextFormulas.length,
+        },
+      };
+    });
+  };
 
-        // Detect section type headers
-        if (/^(I+|IV|V|[A-E]|\d+)?\.?\s*(soal\s+)?(menjodohkan|jodohkan|matching|pasangkan)\b/i.test(line)) {
-          sectionType = 'matching';
-          continue;
-        }
-        if (/^(I+|IV|V|[A-E]|\d+)?\.?\s*(soal\s+)?(uraian|esai|essay)\b/i.test(line)) {
-          sectionType = 'essay';
-          continue;
-        }
-        if (/^(I+|IV|V|[A-E]|\d+)?\.?\s*(soal\s+)?(isian\s+singkat|isian|short\s+answer)\b/i.test(line)) {
-          sectionType = 'short_answer';
-          continue;
-        }
-        if (/^(I+|IV|V|[A-E]|\d+)?\.?\s*(soal\s+)?(pilihan\s+ganda|multiple\s+choice)\b/i.test(line)) {
-          sectionType = 'multiple_choice';
-          continue;
-        }
-        if (/^(I+|IV|V|[A-E]|\d+)?\.?\s*(soal\s+)?(benar\s*[\/\-]\s*salah|true\s*[\/\-]\s*false)\b/i.test(line)) {
-          sectionType = 'true_false';
-          continue;
-        }
+  const handleExport = async (kind: 'md' | 'html' | 'json', mode: 'download' | 'copy') => {
+    if (!doc) return;
+    const baseName = doc.fileName.replace(/\.docx$/i, '') || 'dokumen';
+    let content = '';
+    let ext = '';
+    let mime = '';
 
-        // Match question number like "1.", "2.", "1)"
-        const qMatch = line.match(/^(\d+)[\.\)]\s*(.*)$/);
-        if (qMatch && !(currentQ?.type === 'matching' && currentRows.length === 0 && /^(baris|kolom)/i.test(line))) {
-          // If inside a matching question and line looks like "1. Premis -> Jawaban" or sub-item after question text
-          const isMatchingPair =
-            (currentQ?.type === 'matching' || sectionType === 'matching') &&
-            currentQ !== null &&
-            (line.includes('->') || line.includes('=>') || line.includes('—'));
+    if (kind === 'md') {
+      content = exportToMarkdown(doc);
+      ext = 'md';
+      mime = 'text/markdown';
+    } else if (kind === 'html') {
+      content = exportToHtml(doc);
+      ext = 'html';
+      mime = 'text/html';
+    } else {
+      content = exportToJson(doc);
+      ext = 'json';
+      mime = 'application/json';
+    }
 
-          if (isMatchingPair && currentQ) {
-            const sep = line.includes('->') ? '->' : line.includes('=>') ? '=>' : '—';
-            const [left, right] = line.split(sep).map(s => s.trim());
-            if (left) currentRows.push(left);
-            if (right) currentCols.push(right);
-            continue;
-          }
-
-          finalizeCurrentQuestion();
-
-          const parsedNum = parseInt(qMatch[1], 10);
-          let qText = qMatch[2].trim();
-          let inlinePoints: number | undefined;
-          const ptsInlineMatch = qText.match(/[\[\(](?:poin|skor|bobot)\s*[:=]?\s*(\d+)[\]\)]/i);
-          if (ptsInlineMatch) {
-            inlinePoints = parseInt(ptsInlineMatch[1], 10);
-          }
-
-          currentQ = {
-            number: !isNaN(parsedNum) ? parsedNum : questions.length + 1,
-            question_text: qText,
-            points: inlinePoints ?? (sectionType === 'essay' ? 5 : sectionType === 'matching' ? 3 : 2),
-          };
-          if (sectionType) {
-            currentQ.type = sectionType;
-          }
-          currentOptions = [];
-          currentRows = [];
-          currentCols = [];
-          continue;
-        }
-
-        // Match matching rows / columns lines: "Baris: ..." or "Kolom: ..."
-        if (/^(baris|premis|pernyataan)\s*:/i.test(line) && currentQ) {
-          const raw = line.replace(/^(baris|premis|pernyataan)\s*:\s*/i, '').trim();
-          const items = raw.split(/\s*\|\s*|\s*;\s*/).map(s => s.trim()).filter(Boolean);
-          currentRows.push(...items);
-          currentQ.type = 'matching';
-          continue;
-        }
-        if (/^(kolom|pasangan|pilihan\s+pasangan)\s*:/i.test(line) && currentQ) {
-          const raw = line.replace(/^(kolom|pasangan|pilihan\s+pasangan)\s*:\s*/i, '').trim();
-          const items = raw.split(/\s*\|\s*|\s*;\s*/).map(s => s.trim()).filter(Boolean);
-          currentCols.push(...items);
-          currentQ.type = 'matching';
-          continue;
-        }
-
-        // Match option like A., B., C., D., E.
-        const optMatch = line.match(/^([A-Ea-e][\.\)]\s*)/);
-        if (optMatch && currentQ) {
-          if (currentQ.type === 'matching' || sectionType === 'matching') {
-            currentCols.push(line);
-          } else {
-            currentOptions.push(line);
-          }
-          continue;
-        }
-
-        // Match kunci
-        if (/^(kunci|jawaban)\s*:/i.test(line) && currentQ) {
-          const ans = line.replace(/^(kunci|jawaban)\s*:\s*/i, '').trim();
-          currentQ.correct_answer =
-            currentQ.type === 'short_answer' || currentQ.type === 'matching'
-              ? ans
-              : ans.toUpperCase();
-          continue;
-        }
-
-        // Match poin
-        if (/^(poin|skor|bobot)\s*:/i.test(line) && currentQ) {
-          const p = parseInt(line.replace(/^(poin|skor|bobot)\s*:\s*/i, '').trim(), 10);
-          if (!isNaN(p)) currentQ.points = p;
-          continue;
-        }
-
-        // Match jenis
-        if (/^(jenis|tipe)\s*:/i.test(line) && currentQ) {
-          const j = line.replace(/^(jenis|tipe)\s*:\s*/i, '').trim().toLowerCase();
-          currentQ.type = normalizeQuestionType(j, currentQ);
-          continue;
-        }
-
-        // Match arrow pairs inside matching question
-        if ((currentQ?.type === 'matching' || sectionType === 'matching') && currentQ && (line.includes('->') || line.includes('=>'))) {
-          const sep = line.includes('->') ? '->' : '=>';
-          const [left, right] = line.split(sep).map(s => s.trim());
-          if (left) currentRows.push(left);
-          if (right) currentCols.push(right);
-          continue;
-        }
-
-        // Continuation of question text or last option
-        if (currentQ) {
-          if (currentOptions.length > 0) {
-            currentOptions[currentOptions.length - 1] += ' ' + line;
-          } else {
-            currentQ.question_text = currentQ.question_text
-              ? `${currentQ.question_text} ${line}`
-              : line;
-          }
-        }
-      }
-
-      finalizeCurrentQuestion();
-
-      if (questions.length === 0) {
-        questions.push({
-          number: 1,
-          type: 'multiple_choice',
-          question_text: text.substring(0, 200) || 'Pertanyaan contoh',
-          options: ['A. Pilihan A', 'B. Pilihan B', 'C. Pilihan C', 'D. Pilihan D'],
-          correct_answer: '',
-          points: 2,
-        });
-      }
-
-      setQuizData({
-        title,
-        description,
-        shuffle_questions: true,
-        limit_one_response: true,
-        show_score: true,
-        default_points: 2,
-        questions,
-        ambiguous_questions: [],
-      });
-    } catch (err) {
-      console.error('Local parse error:', err);
+    if (mode === 'download') {
+      triggerFileDownload(content, `${baseName}.${ext}`, mime);
+    } else {
+      await navigator.clipboard.writeText(content);
+      setCopiedExport(kind);
+      setTimeout(() => setCopiedExport(null), 1800);
     }
   };
 
-  const base64ToArrayBuffer = (dataUrl: string): ArrayBuffer => {
-    const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-    const binary = atob(base64);
-    const len = binary.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes.buffer;
+  const renderTextRun = (run: TextRun, key: string) => {
+    let content: React.ReactNode = run.text;
+    if (run.superscript) content = <sup>{content}</sup>;
+    if (run.subscript) content = <sub>{content}</sub>;
+    if (run.strike) content = <s className="text-slate-500">{content}</s>;
+    if (run.underline) content = <span className="underline decoration-slate-400 underline-offset-2">{content}</span>;
+    if (run.italic) content = <em>{content}</em>;
+    if (run.bold) content = <strong className="font-semibold text-slate-950">{content}</strong>;
+
+    return (
+      <span key={key} className={run.isSymbol ? 'font-sans' : undefined}>
+        {content}
+      </span>
+    );
   };
 
-  const extractTextFromPdfBuffer = async (arrayBuffer: ArrayBuffer): Promise<string> => {
-    const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
-    const pdf = await loadingTask.promise;
-    const pageTexts: string[] = [];
+  const renderImageRun = (run: ImageRun, key: string, contextText: string) => {
+    const styleDims: React.CSSProperties = {};
+    if (run.widthPx) styleDims.width = `${Math.min(run.widthPx, 680)}px`;
+    if (run.heightPx && !run.widthPx) styleDims.height = `${run.heightPx}px`;
 
-    for (let p = 1; p <= pdf.numPages; p++) {
-      const page = await pdf.getPage(p);
-      const content = await page.getTextContent();
-      const lines: string[] = [];
-      let currentLine = '';
-      let lastY: number | null = null;
-
-      for (const item of content.items as any[]) {
-        if (!('str' in item)) continue;
-        const y = item.transform ? Math.round(item.transform[5]) : null;
-        if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
-          if (currentLine.trim()) lines.push(currentLine.trim());
-          currentLine = item.str;
-        } else {
-          const needsSpace =
-            currentLine &&
-            item.str &&
-            !currentLine.endsWith(' ') &&
-            !item.str.startsWith(' ');
-          currentLine += (needsSpace ? ' ' : '') + item.str;
-        }
-        if (item.hasEOL) {
-          if (currentLine.trim()) lines.push(currentLine.trim());
-          currentLine = '';
-          lastY = null;
-        } else {
-          lastY = y;
-        }
-      }
-      if (currentLine.trim()) lines.push(currentLine.trim());
-      pageTexts.push(lines.join('\n'));
-    }
-
-    return pageTexts.join('\n\n').trim();
+    return (
+      <span key={key} className="my-2 inline-flex max-w-full flex-col gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 align-middle font-sans">
+        {run.src ? (
+          <img
+            src={run.src}
+            alt={run.alt}
+            style={styleDims}
+            className="h-auto max-w-full rounded border border-slate-200/80 bg-white object-contain"
+          />
+        ) : (
+          <span className="flex items-center gap-2.5 rounded border border-dashed border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+            <ImageIcon className="h-4 w-4 shrink-0 text-amber-700" />
+            <span>
+              <strong>{run.fileName}</strong> — {run.fallbackReason || 'Pratinjau vektor tidak tersedia.'}
+            </span>
+          </span>
+        )}
+        <span className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span className="truncate">
+            {run.isOleEquation
+              ? `Objek Equation (${run.oleProgId || 'OLE'})`
+              : run.isLegacyVector
+                ? `Gambar ${run.vectorFormat?.toUpperCase() || 'Vektor'}`
+                : run.alt || run.fileName}
+            {run.widthPx && run.heightPx ? ` · ${run.widthPx}×${run.heightPx} px` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              setAiTarget({
+                kind: 'image',
+                imageId: run.id,
+                fileName: run.fileName,
+                src: run.src,
+                mimeType: run.mimeType,
+                alt: run.alt,
+                isOleEquation: run.isOleEquation,
+                isLegacyVector: run.isLegacyVector,
+                vectorFormat: run.vectorFormat,
+                contextText,
+              })
+            }
+            className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-medium text-blue-700 transition hover:bg-blue-100"
+          >
+            <Sparkles className="h-3 w-3" />
+            Analisis dengan AI
+          </button>
+        </span>
+      </span>
+    );
   };
 
-  const parseWithServer = async (payload: {
-    rawText?: string;
-    fileData?: string;
-    mimeType?: string;
-    fileName?: string;
-  }) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/parse-quiz', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+  const renderInlineRuns = (runs: InlineRun[], blockKey: string) => {
+    const contextText = runs
+      .map((r) => (r.type === 'text' ? r.text : r.type === 'math' ? r.latex : ''))
+      .join(' ')
+      .slice(0, 180);
 
-      if (res.status === 405 || res.status === 404 || res.status === 501) {
-        // Static/Cloudflare host without active AI backend — handle in-browser!
-        const lowerName = (payload.fileName || '').toLowerCase();
-        const isDocx =
-          lowerName.endsWith('.docx') ||
-          (payload.mimeType || '').includes('wordprocessingml');
-        const isDoc =
-          !isDocx &&
-          (lowerName.endsWith('.doc') || (payload.mimeType || '').includes('msword'));
-        const isPdf =
-          lowerName.endsWith('.pdf') || (payload.mimeType || '').includes('pdf');
-
-        if (payload.rawText) {
-          parseLocally(payload.rawText);
-          setActiveTab('editor');
-          setError(
-            res.status === 501
-              ? 'Mode Lokal: GEMINI_API_KEY belum diatur di Cloudflare Pages, sehingga soal diproses langsung di browser.'
-              : 'Mode Lokal: Soal berhasil diproses otomatis langsung di browser. Periksa hasil pada tab Editor Soal.'
-          );
-          return;
-        }
-
-        if (payload.fileData && isDocx) {
-          const arrayBuffer = base64ToArrayBuffer(payload.fileData);
-          const result = await mammoth.extractRawText({ arrayBuffer });
-          const extracted = (result.value || '').trim();
-          if (!extracted) {
-            throw new Error(
-              'File .docx kosong atau teks tidak terbaca. Silakan salin isi soal langsung ke kotak teks.'
-            );
-          }
-          setRawText(extracted);
-          parseLocally(extracted);
-          setActiveTab('editor');
-          setError(
-            'Mode Lokal: Dokumen Word (.docx) berhasil diekstrak dan diproses langsung di browser.'
-          );
-          return;
-        }
-
-        if (payload.fileData && isPdf) {
-          const arrayBuffer = base64ToArrayBuffer(payload.fileData);
-          const extracted = await extractTextFromPdfBuffer(arrayBuffer);
-          if (!extracted) {
-            throw new Error(
-              'PDF ini tampak berupa hasil scan gambar tanpa teks. Aktifkan GEMINI_API_KEY di server/Cloudflare Pages untuk membaca PDF scan, atau salin teks soal ke kotak teks.'
-            );
-          }
-          setRawText(extracted);
-          parseLocally(extracted);
-          setActiveTab('editor');
-          setError(
-            'Mode Lokal: Dokumen PDF berhasil diekstrak dan diproses langsung di browser.'
-          );
-          return;
-        }
-
-        if (payload.fileData && isDoc) {
-          const arrayBuffer = base64ToArrayBuffer(payload.fileData);
-          const decoder = new TextDecoder('latin1');
-          const extracted = decoder
-            .decode(arrayBuffer)
-            .replace(/[^\x20-\x7E\n\r\t]/g, ' ')
-            .replace(/\s{3,}/g, '\n')
-            .trim();
-          if (!extracted || extracted.length < 20) {
-            throw new Error(
-              'Format .doc lama tidak terbaca sempurna di browser. Simpan ulang sebagai .docx atau .pdf lalu unggah kembali.'
-            );
-          }
-          setRawText(extracted);
-          parseLocally(extracted);
-          setActiveTab('editor');
-          setError(
-            'Mode Lokal: Dokumen .doc berhasil diekstrak di browser. Silakan periksa hasilnya di Editor Soal.'
-          );
-          return;
-        }
-
-        throw new Error(
-          'Format file tidak didukung pada mode lokal. Gunakan file .pdf, .docx, .txt, atau tempel teks soal.'
+    return runs.map((run, idx) => {
+      const k = `${blockKey}-r-${idx}`;
+      if (run.type === 'lineBreak') return <br key={k} />;
+      if (run.type === 'text') return renderTextRun(run, k);
+      if (run.type === 'image') return renderImageRun(run, k, contextText);
+      if (run.type === 'math') {
+        const liveLatex = formulaMap.get(run.id)?.latex ?? run.latex;
+        const isSelected = selectedFormulaId === run.id;
+        return (
+          <span
+            key={k}
+            className={`group relative mx-0.5 inline-flex items-center gap-1 rounded px-1 py-0.5 transition ${
+              isSelected
+                ? 'bg-blue-50 ring-1 ring-blue-400'
+                : 'hover:bg-slate-100'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => handleSelectFormula(run.id)}
+              className="cursor-pointer text-left"
+              title="Klik untuk edit / analisis rumus ini"
+            >
+              <KatexMath latex={liveLatex} displayMode={false} />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleCopyLatex(run.id, liveLatex);
+              }}
+              className="hidden rounded border border-slate-200 bg-white px-1 py-0.5 font-sans text-[10px] font-medium text-slate-600 shadow-xs hover:text-blue-700 group-hover:inline-flex"
+              title="Salin LaTeX"
+            >
+              {copiedId === run.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+            </button>
+          </span>
         );
       }
-
-      const contentType = res.headers.get('content-type') || '';
-      const data = contentType.includes('application/json')
-        ? await res.json()
-        : { error: await res.text() };
-
-      if (!res.ok) {
-        throw new Error(data.error || `Gagal memproses paket soal (HTTP ${res.status}).`);
-      }
-
-      const normalizedQuestions: QuestionItem[] = Array.isArray(data.questions)
-        ? data.questions.map((q: any, idx: number) => ({
-            ...q,
-            number: q.number || idx + 1,
-            type: normalizeQuestionType(q.type, q),
-            points: typeof q.points === 'number' ? q.points : (data.default_points || 2),
-          }))
-        : [];
-
-      setQuizData({
-        title: data.title || 'Kuis Google Form',
-        description: data.description || '',
-        shuffle_questions: Boolean(data.shuffle_questions),
-        limit_one_response: data.limit_one_response !== undefined ? Boolean(data.limit_one_response) : true,
-        show_score: data.show_score !== undefined ? Boolean(data.show_score) : true,
-        default_points: data.default_points || 2,
-        questions: normalizedQuestions,
-        ambiguous_questions: Array.isArray(data.ambiguous_questions) ? data.ambiguous_questions : [],
-      });
-
-      if (data.extractedText) {
-        setRawText(data.extractedText);
-      }
-      setActiveTab('editor');
-    } catch (err: any) {
-      console.error('AI Parse Error:', err);
-      setError(err.message || 'Gagal memproses paket soal dengan AI. Silakan coba lagi.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleParseAI = async () => {
-    if (uploadedFilePayload) {
-      await parseWithServer(uploadedFilePayload);
-    } else {
-      await parseWithServer({ rawText });
-    }
-  };
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    // Allow re-selecting the same file later
-    e.target.value = '';
-
-    setUploadedFileName(file.name);
-    setError(null);
-    const reader = new FileReader();
-    const lowerName = file.name.toLowerCase();
-    const isText = file.type === 'text/plain' || lowerName.endsWith('.txt') || lowerName.endsWith('.md');
-    const isDocx =
-      lowerName.endsWith('.docx') ||
-      file.type.includes('wordprocessingml');
-
-    if (isText) {
-      setUploadedFilePayload(null);
-      reader.onload = async (event) => {
-        const content = event.target?.result as string;
-        if (content) {
-          setRawText(content);
-          await parseWithServer({ rawText: content });
-        }
-      };
-      reader.readAsText(file);
-    } else if (isDocx) {
-      setUploadedFilePayload(null);
-      reader.onload = async (event) => {
-        const arrayBuffer = event.target?.result as ArrayBuffer;
-        if (arrayBuffer) {
-          try {
-            const result = await mammoth.extractRawText({ arrayBuffer });
-            const extracted = (result.value || '').trim();
-            if (!extracted) {
-              setError('File .docx kosong atau tidak terbaca.');
-              return;
-            }
-            setRawText(extracted);
-            await parseWithServer({ rawText: extracted, fileName: file.name });
-          } catch (err: any) {
-            setError(err?.message || 'Gagal membaca file .docx.');
-          }
-        }
-      };
-      reader.readAsArrayBuffer(file);
-    } else {
-      reader.onload = async (event) => {
-        const base64Data = event.target?.result as string;
-        if (base64Data) {
-          const detectedMime =
-            file.type ||
-            (lowerName.endsWith('.pdf')
-              ? 'application/pdf'
-              : 'application/msword');
-          const payload = {
-            fileData: base64Data,
-            mimeType: detectedMime,
-            fileName: file.name,
-          };
-          setUploadedFilePayload(payload);
-          await parseWithServer(payload);
-        }
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  // Generate Google Apps Script Code according to strict prompt rules
-  const generateAppsScriptCode = () => {
-    const { title, description, shuffle_questions, limit_one_response, show_score, questions } = quizData;
-    const esc = (val: string) => JSON.stringify(val ?? '');
-
-    let code = `/**
- * @license
- * Dibuat otomatis oleh File to Google Form (Admin Master: Aspian La Ode Madimu S.Pd Gr)
- * Petunjuk: Buka https://script.google.com, buat proyek baru, tempel kode ini, lalu jalankan fungsi buatKuis().
- */
-
-function buatKuis() {
-  // 1. Inisialisasi Google Form
-  var form = FormApp.create(${esc(title)});
-  
-  form.setDescription(${esc(description)});
-  
-  // 2. Aktifkan mode kuis
-  form.setIsQuiz(true);
-  
-  // Pengaturan Opsional
-  form.setShuffleQuestions(${shuffle_questions ? 'true' : 'false'});
-  form.setLimitOneResponsePerUser(${limit_one_response ? 'true' : 'false'});
-  form.setPublishingSummary(${show_score ? 'true' : 'false'});
-  form.setCollectEmail(true);
-
-  // 3. Bagian Awal: Identitas Responden (Wajib diisi)
-  var nameItem = form.addTextItem();
-  nameItem.setTitle('Nama Lengkap');
-  nameItem.setRequired(true);
-
-  var classItem = form.addTextItem();
-  classItem.setTitle('Kelas');
-  classItem.setRequired(true);
-
-  var numberItem = form.addTextItem();
-  numberItem.setTitle('Nomor Absen');
-  numberItem.setRequired(true);
-
-  // Pemisah Bagian / Halaman Soal
-  form.addPageBreakItem().setTitle('Soal Kuis').setHelpText('Jawablah pertanyaan berikut dengan benar.');
-
-  // 4. Konversi Soal Kuis (${questions.length} Soal)
-`;
-
-    questions.forEach((q, idx) => {
-      const qNum = q.number || idx + 1;
-      const varName = `qItem${idx + 1}`;
-      const qTitleExpr = esc(q.question_text);
-      const points = typeof q.points === 'number' ? q.points : 2;
-
-      code += `\n  // Soal Nomor ${qNum} (${q.type})\n`;
-
-      if (q.type === 'multiple_choice' || q.type === 'true_false') {
-        code += `  var ${varName} = form.addMultipleChoiceItem();\n`;
-        code += `  ${varName}.setTitle(${qTitleExpr});\n`;
-        code += `  ${varName}.setRequired(true);\n`;
-        
-        const choices = q.options && q.options.length > 0 
-          ? q.options 
-          : q.type === 'true_false'
-            ? ['A. Benar', 'B. Salah']
-            : ['A. Pilihan A', 'B. Pilihan B', 'C. Pilihan C', 'D. Pilihan D'];
-        
-        code += `  var choices${idx + 1} = [\n`;
-        choices.forEach((opt, oIdx) => {
-          const isCorrect = q.correct_answer && (
-            opt.trim().toUpperCase().startsWith(q.correct_answer.toUpperCase() + '.') ||
-            opt.trim().toUpperCase().startsWith(q.correct_answer.toUpperCase() + ')') ||
-            opt.trim().toUpperCase() === q.correct_answer.toUpperCase()
-          );
-          code += `    ${varName}.createChoice(${esc(opt)}${isCorrect ? ', true' : ''})${oIdx < choices.length - 1 ? ',' : ''}\n`;
-        });
-        code += `  ];\n`;
-        code += `  ${varName}.setChoices(choices${idx + 1});\n`;
-        code += `  ${varName}.setPoints(${points});\n`;
-
-      } else if (q.type === 'short_answer') {
-        code += `  var ${varName} = form.addTextItem();\n`;
-        code += `  ${varName}.setTitle(${qTitleExpr});\n`;
-        if (q.correct_answer) {
-          code += `  ${varName}.setHelpText(${esc('Kunci jawaban referensi: ' + q.correct_answer)});\n`;
-        }
-        code += `  ${varName}.setRequired(true);\n`;
-        code += `  ${varName}.setPoints(${points});\n`;
-
-      } else if (q.type === 'matching') {
-        code += `  var ${varName} = form.addGridItem();\n`;
-        code += `  ${varName}.setTitle(${qTitleExpr});\n`;
-        code += `  ${varName}.setHelpText(${esc(
-          'Pasangkan setiap pernyataan baris dengan pilihan kolom yang tepat' +
-          (points > 0 ? ' (Bobot: ' + points + ' poin)' : '') +
-          (q.correct_answer ? ' | Kunci: ' + q.correct_answer : '')
-        )});\n`;
-        code += `  ${varName}.setRequired(true);\n`;
-
-        const rawRows = q.matching_rows && q.matching_rows.length > 0
-          ? q.matching_rows
-          : ['1. Pernyataan 1', '2. Pernyataan 2'];
-        const rawCols = q.matching_columns && q.matching_columns.length > 0
-          ? q.matching_columns
-          : ['A. Pasangan A', 'B. Pasangan B'];
-
-        const rows = Array.from(new Set(rawRows.map(r => r.trim()).filter(Boolean)));
-        const cols = Array.from(new Set(rawCols.map(c => c.trim()).filter(Boolean)));
-
-        code += `  ${varName}.setRows([\n`;
-        rows.forEach((r, rIdx) => {
-          code += `    ${esc(r)}${rIdx < rows.length - 1 ? ',' : ''}\n`;
-        });
-        code += `  ]);\n`;
-
-        code += `  ${varName}.setColumns([\n`;
-        cols.forEach((c, cIdx) => {
-          code += `    ${esc(c)}${cIdx < cols.length - 1 ? ',' : ''}\n`;
-        });
-        code += `  ]);\n`;
-
-      } else if (q.type === 'essay') {
-        code += `  var ${varName} = form.addParagraphTextItem();\n`;
-        code += `  ${varName}.setTitle(${qTitleExpr});\n`;
-        code += `  ${varName}.setRequired(true);\n`;
-        if (points > 0) {
-          code += `  ${varName}.setPoints(${points});\n`;
-        }
-      }
+      return null;
     });
-
-    code += `
-  // 5. Output URL Form yang Berhasil Dibuat
-  Logger.log('Edit URL: ' + form.getEditUrl());
-  Logger.log('Published URL: ' + form.getPublishedUrl());
-}
-`;
-
-    return code;
   };
 
-  const appsScriptCode = generateAppsScriptCode();
+  const renderBlock = (block: DocumentBlock): React.ReactNode => {
+    if (block.type === 'heading') {
+      const alignClass =
+        block.align === 'center'
+          ? 'text-center'
+          : block.align === 'right'
+            ? 'text-right'
+            : 'text-left';
+      const level = block.level || 1;
+      const sizeClass =
+        level === 1
+          ? 'mt-2 mb-4 text-2xl font-bold tracking-tight text-slate-950 font-sans border-b border-slate-200 pb-2.5'
+          : level === 2
+            ? 'mt-6 mb-2.5 text-lg font-semibold text-slate-900 font-sans'
+            : level === 3
+              ? 'mt-4 mb-2 text-base font-semibold text-slate-800 font-sans'
+              : 'mt-3 mb-1.5 text-sm font-semibold text-slate-800 font-sans';
 
-  // Statistics
-  const mcCount = quizData.questions.filter(q => q.type === 'multiple_choice' || q.type === 'true_false').length;
-  const shortCount = quizData.questions.filter(q => q.type === 'short_answer').length;
-  const matchingCount = quizData.questions.filter(q => q.type === 'matching').length;
-  const essayCount = quizData.questions.filter(q => q.type === 'essay').length;
-  const imageNotesList = quizData.questions
-    .map((q, idx) => ({ num: q.number || idx + 1, text: q.question_text }))
-    .filter(item => item.text.includes('[GAMBAR/TABEL') || item.text.includes('gambar') || item.text.includes('tabel'));
+      return (
+        <div key={block.id} className={`${sizeClass} ${alignClass}`}>
+          {renderInlineRuns(block.runs, block.id)}
+        </div>
+      );
+    }
 
-  const filteredQuestions = quizData.questions
-    .map((q, idx) => ({ q, idx }))
-    .filter(({ q }) => {
-      if (typeFilter === 'all') return true;
-      if (typeFilter === 'multiple_choice') return q.type === 'multiple_choice' || q.type === 'true_false';
-      return q.type === typeFilter;
-    });
+    if (block.type === 'paragraph') {
+      if (block.runs.length === 0) {
+        return <div key={block.id} className="h-3" />;
+      }
+      const alignClass =
+        block.align === 'center'
+          ? 'text-center'
+          : block.align === 'right'
+            ? 'text-right'
+            : block.align === 'justify'
+              ? 'text-justify'
+              : 'text-left';
+      return (
+        <p key={block.id} className={`my-2.5 text-[15.5px] leading-[1.75] text-slate-800 ${alignClass}`}>
+          {renderInlineRuns(block.runs, block.id)}
+        </p>
+      );
+    }
 
-  const handleAddQuestion = (type: QuestionItem['type']) => {
-    const nextNum = quizData.questions.length + 1;
-    const newQ: QuestionItem = {
-      number: nextNum,
-      type,
-      question_text:
-        type === 'matching'
-          ? 'Jodohkan pernyataan di kolom kiri dengan pasangan yang tepat di kolom kanan!'
-          : type === 'short_answer'
-            ? 'Pertanyaan isian singkat baru...'
-            : type === 'essay'
-              ? 'Pertanyaan uraian / esai baru...'
-              : 'Pertanyaan pilihan ganda baru...',
-      points: type === 'essay' ? 5 : type === 'matching' ? 3 : 2,
-      ...(type === 'multiple_choice'
-        ? { options: ['A. Pilihan A', 'B. Pilihan B', 'C. Pilihan C', 'D. Pilihan D'], correct_answer: 'A' }
-        : type === 'true_false'
-          ? { options: ['A. Benar', 'B. Salah'], correct_answer: 'A' }
-          : type === 'matching'
-            ? {
-                matching_rows: ['1. Pernyataan 1', '2. Pernyataan 2'],
-                matching_columns: ['A. Pasangan A', 'B. Pasangan B'],
-                correct_answer: '1-A, 2-B',
-              }
-            : { correct_answer: '' }),
-    };
-    setQuizData({ ...quizData, questions: [...quizData.questions, newQ] });
-    setTypeFilter('all');
-  };
+    if (block.type === 'listItem') {
+      return (
+        <div
+          key={block.id}
+          style={{ paddingLeft: `${(block.level || 0) * 20}px` }}
+          className="my-1.5 flex items-baseline gap-2.5 text-[15.5px] leading-[1.7] text-slate-800"
+        >
+          <span className="min-w-[1.25rem] shrink-0 font-sans text-sm font-semibold text-slate-600">
+            {block.marker}
+          </span>
+          <div className="min-w-0 flex-1">{renderInlineRuns(block.runs, block.id)}</div>
+        </div>
+      );
+    }
 
-  const handleCopyCode = () => {
-    navigator.clipboard.writeText(appsScriptCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
-  };
+    if (block.type === 'mathBlock') {
+      const liveLatex = formulaMap.get(block.formulaId)?.latex ?? block.latex;
+      const formulaIdx = formulaMap.get(block.formulaId)?.index ?? 0;
+      const isSelected = selectedFormulaId === block.formulaId;
 
-  const handleDownloadFile = () => {
-    const blob = new Blob([appsScriptCode], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `BuatKuis_${quizData.title.replace(/[^a-zA-Z0-9]/g, '_')}.gs`;
-    link.click();
-    URL.revokeObjectURL(url);
+      return (
+        <div
+          key={block.id}
+          onClick={() => handleSelectFormula(block.formulaId)}
+          className={`group relative my-3.5 cursor-pointer rounded-lg border px-4 py-3 transition ${
+            isSelected
+              ? 'border-blue-400 bg-blue-50/40'
+              : 'border-transparent hover:border-slate-200 hover:bg-slate-50/70'
+          }`}
+        >
+          <KatexMath latex={liveLatex} displayMode={true} />
+          <div className="mt-2 flex items-center justify-end gap-2 font-sans opacity-85 transition sm:opacity-0 sm:group-hover:opacity-100">
+            <span className="font-mono text-[11px] text-slate-400">#{formulaIdx}</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleCopyLatex(block.formulaId, liveLatex);
+              }}
+              className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+            >
+              {copiedId === block.formulaId ? (
+                <Check className="h-3 w-3 text-emerald-600" />
+              ) : (
+                <Copy className="h-3 w-3" />
+              )}
+              {copiedId === block.formulaId ? 'Tersalin' : 'Salin LaTeX'}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setAiTarget({
+                  kind: 'formula',
+                  formulaId: block.formulaId,
+                  formulaIndex: formulaIdx,
+                  latex: liveLatex,
+                  displayMode: true,
+                  contextText: 'Rumus tampilan dokumen',
+                });
+              }}
+              className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+            >
+              <Sparkles className="h-3 w-3" />
+              Analisis AI
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (block.type === 'table') {
+      return (
+        <div key={block.id} className="my-4 overflow-x-auto rounded-lg border border-slate-200">
+          <table className="w-full border-collapse text-left text-sm">
+            <tbody>
+              {block.rows.map((row, rIdx) => {
+                const isHeader = rIdx === 0 && block.hasHeaderRow;
+                return (
+                  <tr
+                    key={`${block.id}-row-${rIdx}`}
+                    className={isHeader ? 'bg-slate-50 font-semibold text-slate-900' : 'border-t border-slate-200'}
+                  >
+                    {row.map((cell, cIdx) => {
+                      const Tag = isHeader ? 'th' : 'td';
+                      return (
+                        <Tag
+                          key={`${block.id}-cell-${rIdx}-${cIdx}`}
+                          colSpan={cell.colSpan}
+                          className="border-r border-slate-200 px-3 py-2 align-top last:border-r-0"
+                        >
+                          {cell.blocks.map((cb) => renderBlock(cb))}
+                        </Tag>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+
+    return null;
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-indigo-500 selection:text-white">
-      {/* Top Navigation / Header */}
-      <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50 px-6 py-4 flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/30">
-            <Sparkles className="w-5 h-5 text-white" />
+    <div
+      className="flex min-h-screen flex-col bg-[#F4F5F7] text-slate-900"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragging(false);
+      }}
+      onDrop={handleDrop}
+    >
+      {/* Top Bar — 3-Zone Single Row */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+              <span className="font-serif text-base font-bold italic">∑</span>
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-bold tracking-tight text-slate-900 sm:text-base">
+                Word Math Reader
+              </h1>
+              <p className="hidden truncate text-[11px] text-slate-500 sm:block">
+                Pembaca .docx lokal di browser · OMML → KaTeX · Ekspor &amp; Analisis AI
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-lg font-bold bg-gradient-to-r from-indigo-400 via-purple-300 to-pink-400 bg-clip-text text-transparent">
-              File to Google Form
-            </h1>
-            <p className="text-xs text-slate-400">Admin Master: Aspian La Ode Madimu S.Pd Gr</p>
-          </div>
-        </div>
 
-        {/* Tab Switcher */}
-        <div className="flex items-center bg-slate-950/80 p-1.5 rounded-xl border border-slate-800 shadow-inner">
-          <button
-            onClick={() => setActiveTab('editor')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-              activeTab === 'editor'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-            }`}
-          >
-            <Edit3 className="w-4 h-4" />
-            1. Input & Editor Soal ({quizData.questions.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('preview')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-              activeTab === 'preview'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-            }`}
-          >
-            <BookOpen className="w-4 h-4" />
-            2. Pratinjau Kuis
-          </button>
-          <button
-            onClick={() => setActiveTab('script')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
-              activeTab === 'script'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-            }`}
-          >
-            <Code className="w-4 h-4" />
-            3. Kode Google Apps Script
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                void handleFileSelected(file);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={handleLoadSample}
+              disabled={parsing}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              <FlaskConical className="h-3.5 w-3.5 text-blue-600" />
+              Dokumen Contoh
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={parsing}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
+            >
+              <FileUp className="h-3.5 w-3.5" />
+              Pilih File .docx
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Content Body */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        
-        {/* Left Column: Preset & Upload / Source Material */}
-        <div className="lg:col-span-5 flex flex-col gap-6">
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 shadow-xl backdrop-blur">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-                <FileText className="w-4 h-4 text-indigo-400" />
-                Paket Soal (PDF, Word, atau Teks)
-              </h2>
-              <label className="cursor-pointer bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3.5 py-2 rounded-xl shadow-md shadow-indigo-600/25 transition-all flex items-center gap-1.5 font-medium">
-                <FileUp className="w-4 h-4" />
-                {uploadedFileName ? 'Ganti File' : 'Unggah PDF / DOC'}
-                <input 
-                  type="file" 
-                  accept=".pdf,.doc,.docx,.txt,.md" 
-                  onChange={handleFileUpload} 
-                  className="hidden" 
-                />
-              </label>
+      {/* Progress Bar */}
+      {parsing && (
+        <div className="border-b border-blue-200 bg-blue-50/90 px-4 py-2.5 sm:px-6">
+          <div className="mx-auto flex max-w-[1440px] flex-col gap-1.5">
+            <div className="flex items-center justify-between text-xs font-medium text-blue-900">
+              <span>{progress.stage || 'Memproses dokumen...'}</span>
+              <span className="font-mono tabular-nums">{progress.percent}%</span>
             </div>
-
-            {uploadedFileName && (
-              <div className="mb-3 p-2.5 rounded-xl bg-indigo-950/40 border border-indigo-500/30 flex items-center justify-between text-xs text-indigo-200 gap-2">
-                <div className="flex items-center gap-2 truncate">
-                  <FileCheck className="w-4 h-4 text-indigo-400 shrink-0" />
-                  <span className="truncate font-medium">{uploadedFileName}</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-[10px] bg-indigo-500/20 px-2 py-0.5 rounded text-indigo-300">
-                    {loading ? 'Memproses...' : 'Terlampir'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUploadedFileName(null);
-                      setUploadedFilePayload(null);
-                    }}
-                    className="text-slate-400 hover:text-rose-400 transition-colors"
-                    title="Hapus lampiran"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Presets */}
-            <div className="mb-4">
-              <p className="text-xs text-slate-400 mb-2">Atau Pilih Sampel Soal Cepat:</p>
-              <div className="grid grid-cols-1 gap-2">
-                {SAMPLE_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    onClick={() => {
-                      setRawText(preset.text);
-                      setUploadedFileName(null);
-                      setUploadedFilePayload(null);
-                      setError(null);
-                      parseLocally(preset.text);
-                    }}
-                    className="text-left p-3 rounded-xl bg-slate-950/60 hover:bg-indigo-950/30 border border-slate-800/60 hover:border-indigo-500/40 transition-all flex items-center justify-between group"
-                  >
-                    <div>
-                      <span className="text-xs font-medium text-indigo-400 block mb-0.5">{preset.category}</span>
-                      <span className="text-sm text-slate-200 font-semibold group-hover:text-white">{preset.name}</span>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-indigo-400 transition-transform group-hover:translate-x-0.5" />
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Raw Textarea */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-300">Teks Soal / Catatan Dokumen:</label>
-                <span className="text-[10px] text-slate-500">Bisa edit atau tempel teks langsung</span>
-              </div>
-              <textarea
-                value={rawText}
-                onChange={(e) => setRawText(e.target.value)}
-                rows={10}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 font-mono focus:outline-none focus:border-indigo-500 transition-all"
-                placeholder="Tempel teks soal atau unggah file PDF/DOC di atas..."
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-200">
+              <div
+                className="h-full bg-blue-600 transition-all duration-200"
+                style={{ width: `${progress.percent}%` }}
               />
             </div>
-
-            {error && (
-              <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <button
-              onClick={handleParseAI}
-              disabled={loading}
-              className="mt-4 w-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-medium py-2.5 px-4 rounded-xl text-xs shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-            >
-              {loading ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Gemini AI sedang membaca & memproses dokumen...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4" />
-                  <span>Parse & Generate Soal dengan AI</span>
-                </>
-              )}
-            </button>
           </div>
+        </div>
+      )}
 
-          {/* Form Settings Box */}
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 shadow-xl backdrop-blur">
-            <h3 className="text-sm font-semibold text-slate-200 mb-3 flex items-center gap-2">
-              <Settings className="w-4 h-4 text-indigo-400" />
-              Pengaturan Kuis
-            </h3>
-            <div className="space-y-3 text-xs">
-              <div className="flex items-center justify-between p-2 rounded-lg bg-slate-950/40 border border-slate-800/50">
-                <span className="text-slate-300">Acak Urutan Soal</span>
-                <button
-                  onClick={() => setQuizData({ ...quizData, shuffle_questions: !quizData.shuffle_questions })}
-                  className={`w-10 h-6 rounded-full transition-colors relative p-1 ${quizData.shuffle_questions ? 'bg-indigo-600' : 'bg-slate-800'}`}
-                >
-                  <div className={`w-4 h-4 rounded-full bg-white transition-transform ${quizData.shuffle_questions ? 'translate-x-4' : 'translate-x-0'}`} />
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between p-2 rounded-lg bg-slate-950/40 border border-slate-800/50">
-                <span className="text-slate-300">Batasi 1 Kali Jawab (Limit 1 Response)</span>
-                <button
-                  onClick={() => setQuizData({ ...quizData, limit_one_response: !quizData.limit_one_response })}
-                  className={`w-10 h-6 rounded-full transition-colors relative p-1 ${quizData.limit_one_response ? 'bg-indigo-600' : 'bg-slate-800'}`}
-                >
-                  <div className={`w-4 h-4 rounded-full bg-white transition-transform ${quizData.limit_one_response ? 'translate-x-4' : 'translate-x-0'}`} />
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between p-2 rounded-lg bg-slate-950/40 border border-slate-800/50">
-                <span className="text-slate-300">Tampilkan Nilai Setelah Submit</span>
-                <button
-                  onClick={() => setQuizData({ ...quizData, show_score: !quizData.show_score })}
-                  className={`w-10 h-6 rounded-full transition-colors relative p-1 ${quizData.show_score ? 'bg-indigo-600' : 'bg-slate-800'}`}
-                >
-                  <div className={`w-4 h-4 rounded-full bg-white transition-transform ${quizData.show_score ? 'translate-x-4' : 'translate-x-0'}`} />
-                </button>
-              </div>
+      {/* Error Alert */}
+      {errorMsg && (
+        <div className="mx-auto mt-4 w-full max-w-[1440px] px-4 sm:px-6">
+          <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+            <div className="flex-1">
+              <p className="font-semibold">Gagal Membaca Dokumen</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-red-800">{errorMsg}</p>
             </div>
           </div>
         </div>
+      )}
 
-        {/* Right Column: Tab View (Editor / Preview / Script) */}
-        <div className="lg:col-span-7 flex flex-col gap-6">
-          
-          {/* TAB 1: EDITOR */}
-          {activeTab === 'editor' && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 shadow-xl backdrop-blur space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                  <h2 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
-                    <Edit3 className="w-4 h-4 text-indigo-400" />
-                    Editor Metadata & Soal Kuis
-                  </h2>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs bg-indigo-500/10 text-indigo-400 border border-indigo-500/30 px-2.5 py-1 rounded-full font-medium">
-                      {quizData.questions.length} Soal Total
+      {/* Main Content */}
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-4 py-5 sm:px-6">
+        {!doc ? (
+          /* Empty State & Dropzone */
+          <div className="flex flex-1 items-center justify-center py-8">
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className={`flex w-full max-w-2xl cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed bg-white px-6 py-12 text-center transition ${
+                isDragging
+                  ? 'border-blue-500 bg-blue-50/40'
+                  : 'border-slate-300 hover:border-blue-400 hover:bg-slate-50/40'
+              }`}
+            >
+              <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600">
+                <UploadCloud className="h-7 w-7" />
+              </div>
+              <h2 className="mt-5 text-lg font-bold text-slate-900">
+                Seret &amp; Lepas File Microsoft Word (.docx) di Sini
+              </h2>
+              <p className="mt-2 max-w-lg text-sm leading-relaxed text-slate-600">
+                Seluruh file dibuka langsung di browser Anda (tanpa unggah ke server). Rumus OMML dirender dengan KaTeX, lengkap dengan simbol, tabel, dan gambar.
+              </p>
+
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    fileInputRef.current?.click();
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+                >
+                  <FileUp className="h-4 w-4" />
+                  Pilih File .docx
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleLoadSample();
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  <FlaskConical className="h-4 w-4 text-blue-600" />
+                  Muat Dokumen Contoh
+                </button>
+              </div>
+
+              <div className="mt-8 grid w-full grid-cols-2 gap-3 border-t border-slate-100 pt-6 text-left text-xs text-slate-600 sm:grid-cols-4">
+                <div>
+                  <span className="block font-semibold text-slate-800">Rumus OMML → KaTeX</span>
+                  Pecahan, akar, integral, matriks, sistem persamaan.
+                </div>
+                <div>
+                  <span className="block font-semibold text-slate-800">Simbol &amp; Tabel</span>
+                  Font Symbol/Wingdings, Yunani, dan rumus di dalam tabel.
+                </div>
+                <div>
+                  <span className="block font-semibold text-slate-800">Gambar &amp; OLE</span>
+                  DrawingML, ukuran EMU asli, serta deteksi WMF/MathType.
+                </div>
+                <div>
+                  <span className="block font-semibold text-slate-800">Ekspor &amp; Gemini AI</span>
+                  Markdown LaTeX, HTML, JSON, serta verifikasi rumus AI.
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* Workspace Two-Panel Layout */
+          <div className="flex flex-1 flex-col gap-4">
+            {/* Document Summary & Export Bar */}
+            <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 lg:flex-row lg:items-center">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <FileText className="h-4 w-4 shrink-0 text-blue-600" />
+                  <span className="truncate text-sm font-semibold text-slate-900">
+                    {doc.fileName}
+                  </span>
+                  <span className="font-mono text-xs text-slate-400 tabular-nums">
+                    ({formatBytes(doc.fileSize)})
+                  </span>
+                </div>
+                <p className="mt-1 font-mono text-xs text-slate-600 tabular-nums">
+                  {doc.stats.formulas} Rumus · {doc.stats.symbols} Simbol · {doc.stats.images} Gambar · {doc.stats.tables} Tabel
+                  {doc.stats.legacyVectors > 0 ? ` · ${doc.stats.legacyVectors} Vektor WMF/EMF` : ''}
+                </p>
+              </div>
+
+              {/* Export & Quiz Actions */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWorkspaceView('quiz');
+                    if (!generatedQuiz) {
+                      setQuizTriggerCount((c) => c + 1);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    workspaceView === 'quiz'
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  }`}
+                >
+                  <ListChecks className="h-3.5 w-3.5" />
+                  {generatedQuiz ? 'Buka Kuis & Kode Script' : 'Jadikan Kuis Soal'}
+                </button>
+                <span className="mx-1 hidden h-4 w-px bg-slate-200 sm:inline-block" />
+                <span className="mr-0.5 text-xs font-medium text-slate-500">Ekspor:</span>
+                <button
+                  type="button"
+                  onClick={() => void handleExport('md', 'download')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+                  title="Unduh Markdown dengan $...$ dan $$...$$"
+                >
+                  <Download className="h-3.5 w-3.5 text-slate-500" />
+                  Markdown (.md)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExport('md', 'copy')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                  title="Salin Markdown ke Clipboard"
+                >
+                  {copiedExport === 'md' ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-slate-400" />
+                  )}
+                  Salin MD
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExport('html', 'download')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+                  title="Unduh HTML mandiri dengan KaTeX"
+                >
+                  <FileCode2 className="h-3.5 w-3.5 text-slate-500" />
+                  HTML
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExport('json', 'download')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+                  title="Unduh JSON terstruktur"
+                >
+                  <FileJson className="h-3.5 w-3.5 text-slate-500" />
+                  JSON
+                </button>
+              </div>
+            </div>
+
+            {workspaceView === 'quiz' ? (
+              <QuizBuilderPanel
+                doc={doc}
+                quiz={generatedQuiz}
+                onQuizChange={setGeneratedQuiz}
+                autoTriggerCount={quizTriggerCount}
+                onBackToReader={() => setWorkspaceView('reader')}
+              />
+            ) : (
+              <>
+                {/* Mobile Tab Switcher */}
+                <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-white p-1 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileTab('preview')}
+                className={`rounded-md py-1.5 text-xs font-semibold transition ${
+                  mobileTab === 'preview'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Pratinjau Dokumen
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileTab('formulas')}
+                className={`rounded-md py-1.5 text-xs font-semibold transition ${
+                  mobileTab === 'formulas'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Daftar Rumus ({doc.formulas.length})
+              </button>
+            </div>
+
+            {/* Two-Panel Workspace */}
+            <div className="grid flex-1 grid-cols-1 gap-5 lg:grid-cols-12">
+              {/* Panel Kiri: Pratinjau Dokumen */}
+              <section
+                className={`${
+                  mobileTab === 'preview' ? 'block' : 'hidden'
+                } lg:col-span-7 lg:block`}
+              >
+                <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
+                  <div className="flex items-center justify-between border-b border-slate-100 px-5 py-2.5">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Pratinjau Dokumen
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      Klik rumus untuk menyunting di panel kanan
                     </span>
                   </div>
+                  <article className="doc-paper thin-scrollbar max-h-[calc(100vh-250px)] overflow-y-auto px-6 py-7 sm:px-10">
+                    {doc.blocks.length === 0 ? (
+                      <p className="text-sm text-slate-500">Dokumen tidak memiliki konten teks atau rumus.</p>
+                    ) : (
+                      doc.blocks.map((block) => renderBlock(block))
+                    )}
+                  </article>
                 </div>
+              </section>
 
-                <div className="space-y-3">
-                  <div>
-                    <label className="text-xs font-medium text-slate-300 block mb-1">Judul Kuis:</label>
+              {/* Panel Kanan: Daftar Semua Rumus */}
+              <aside
+                className={`${
+                  mobileTab === 'formulas' ? 'flex' : 'hidden'
+                } flex-col rounded-xl border border-slate-200 bg-white lg:col-span-5 lg:flex`}
+              >
+                <div className="border-b border-slate-200 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
+                      Daftar Rumus ({filteredFormulas.length})
+                    </h2>
+                    <div className="flex items-center gap-1 text-[11px]">
+                      {(
+                        [
+                          { id: 'all', label: 'Semua' },
+                          { id: 'display', label: 'Blok' },
+                          { id: 'inline', label: 'Sebaris' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setFormulaFilter(tab.id)}
+                          className={`rounded px-2 py-1 font-medium transition ${
+                            formulaFilter === tab.id
+                              ? 'bg-blue-50 text-blue-700'
+                              : 'text-slate-500 hover:bg-slate-100'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="relative mt-2.5">
+                    <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-400" />
                     <input
                       type="text"
-                      value={quizData.title}
-                      onChange={(e) => setQuizData({ ...quizData, title: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-slate-300 block mb-1">Deskripsi / Petunjuk Pengerjaan:</label>
-                    <textarea
-                      value={quizData.description}
-                      onChange={(e) => setQuizData({ ...quizData, description: e.target.value })}
-                      rows={2}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Cari LaTeX, lokasi, atau teks sekitar..."
+                      className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
                     />
                   </div>
                 </div>
-              </div>
 
-              {/* Filter Tipe Kuis & Tambah Soal */}
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-lg backdrop-blur space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                    <Layers className="w-4 h-4 text-indigo-400" />
-                    Tipe Kuis Terpetakan:
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      onClick={() => handleAddQuestion('multiple_choice')}
-                      className="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 transition-all"
-                    >
-                      <Plus className="w-3 h-3" /> PG
-                    </button>
-                    <button
-                      onClick={() => handleAddQuestion('short_answer')}
-                      className="text-[11px] px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/30 flex items-center gap-1 transition-all"
-                    >
-                      <Plus className="w-3 h-3" /> Isian Singkat
-                    </button>
-                    <button
-                      onClick={() => handleAddQuestion('matching')}
-                      className="text-[11px] px-2.5 py-1 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 text-violet-300 border border-violet-500/30 flex items-center gap-1 transition-all"
-                    >
-                      <Plus className="w-3 h-3" /> Menjodohkan
-                    </button>
-                    <button
-                      onClick={() => handleAddQuestion('essay')}
-                      className="text-[11px] px-2.5 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 flex items-center gap-1 transition-all"
-                    >
-                      <Plus className="w-3 h-3" /> Isian & Esai
-                    </button>
-                  </div>
-                </div>
+                <div className="thin-scrollbar flex max-h-[calc(100vh-330px)] flex-1 flex-col divide-y divide-slate-200 overflow-y-auto">
+                  {filteredFormulas.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      {doc.formulas.length === 0
+                        ? 'Tidak ada rumus OMML yang ditemukan pada dokumen ini. Jika dokumen memakai gambar rumus atau Equation 3.0 lama, klik "Analisis dengan AI" pada gambarnya di pratinjau kiri.'
+                        : 'Tidak ada rumus yang cocok dengan pencarian Anda.'}
+                    </div>
+                  ) : (
+                    filteredFormulas.map((formula) => {
+                      const isSelected = selectedFormulaId === formula.id;
+                      return (
+                        <div
+                          key={formula.id}
+                          ref={(el) => {
+                            formulaCardRefs.current[formula.id] = el;
+                          }}
+                          onClick={() => setSelectedFormulaId(formula.id)}
+                          className={`p-3.5 transition ${
+                            isSelected ? 'bg-blue-50/40' : 'hover:bg-slate-50/60'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs">
+                              <span className="font-mono font-semibold text-blue-700">
+                                #{formula.index}
+                              </span>
+                              <span className="text-slate-400">·</span>
+                              <span className="font-medium text-slate-700">
+                                {formula.displayMode ? 'Tampilan ($$)' : 'Sebaris ($)'}
+                              </span>
+                              <span className="text-slate-400">·</span>
+                              <span className="truncate text-slate-500">
+                                {formula.sourceLocation}
+                              </span>
+                            </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { id: 'all', label: `Semua (${quizData.questions.length})` },
-                    { id: 'multiple_choice', label: `Pilihan Ganda (${mcCount})` },
-                    { id: 'short_answer', label: `Isian Singkat (${shortCount})` },
-                    { id: 'matching', label: `Menjodohkan (${matchingCount})` },
-                    { id: 'essay', label: `Isian & Esai (${essayCount})` },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      onClick={() => setTypeFilter(tab.id as any)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
-                        typeFilter === tab.id
-                          ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
-                          : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-slate-200'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Question list */}
-              <div className="space-y-3">
-                {filteredQuestions.map(({ q, idx }) => {
-                  const qNum = q.number || idx + 1;
-                  return (
-                    <div key={idx} className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-lg backdrop-blur space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="w-6 h-6 rounded-lg bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-xs font-bold">
-                            {qNum}
-                          </span>
-                          <select
-                            value={q.type}
-                            onChange={(e) => {
-                              const newType = e.target.value as QuestionItem['type'];
-                              const newQs = [...quizData.questions];
-                              const updated: QuestionItem = { ...newQs[idx], type: newType };
-                              if (newType === 'multiple_choice' && (!updated.options || updated.options.length === 0)) {
-                                updated.options = ['A. Pilihan A', 'B. Pilihan B', 'C. Pilihan C', 'D. Pilihan D'];
-                              } else if (newType === 'true_false') {
-                                updated.options = ['A. Benar', 'B. Salah'];
-                              } else if (newType === 'matching') {
-                                if (!updated.matching_rows || updated.matching_rows.length === 0) {
-                                  updated.matching_rows = ['1. Pernyataan 1', '2. Pernyataan 2'];
-                                }
-                                if (!updated.matching_columns || updated.matching_columns.length === 0) {
-                                  updated.matching_columns = ['A. Pasangan A', 'B. Pasangan B'];
-                                }
-                              }
-                              newQs[idx] = updated;
-                              setQuizData({ ...quizData, questions: newQs });
-                            }}
-                            className="text-xs font-semibold text-slate-200 px-2.5 py-1 bg-slate-950 rounded-lg border border-slate-700 focus:outline-none focus:border-indigo-500"
-                          >
-                            <option value="multiple_choice">Pilihan Ganda</option>
-                            <option value="short_answer">Isian Singkat</option>
-                            <option value="matching">Menjodohkan</option>
-                            <option value="essay">Isian & Esai / Uraian</option>
-                            <option value="true_false">Benar / Salah</option>
-                          </select>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                            <span>Poin:</span>
-                            <input
-                              type="number"
-                              value={q.points}
-                              onChange={(e) => {
-                                const newQs = [...quizData.questions];
-                                newQs[idx].points = parseInt(e.target.value) || 0;
-                                setQuizData({ ...quizData, questions: newQs });
-                              }}
-                              className="w-12 bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 text-center text-xs text-slate-200"
-                            />
-                          </div>
-                          <button
-                            onClick={() => {
-                              const newQs = quizData.questions.filter((_, i) => i !== idx);
-                              setQuizData({ ...quizData, questions: newQs });
-                            }}
-                            className="text-slate-500 hover:text-rose-400 transition-colors p-1"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <textarea
-                        value={q.question_text}
-                        onChange={(e) => {
-                          const newQs = [...quizData.questions];
-                          newQs[idx].question_text = e.target.value;
-                          setQuizData({ ...quizData, questions: newQs });
-                        }}
-                        rows={2}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-                      />
-
-                      {/* Options if multiple choice / true_false */}
-                      {(q.type === 'multiple_choice' || q.type === 'true_false') && q.options && q.options.length > 0 && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
-                          {q.options.map((opt, oIdx) => {
-                            const letter = String.fromCharCode(65 + oIdx);
-                            const isCorrect = q.correct_answer && (
-                              opt.trim().toUpperCase().startsWith(q.correct_answer.toUpperCase() + '.') ||
-                              opt.trim().toUpperCase().startsWith(q.correct_answer.toUpperCase() + ')') ||
-                              opt.trim().toUpperCase() === q.correct_answer.toUpperCase()
-                            );
-                            return (
-                              <div key={oIdx} className={`flex items-center gap-2 p-2 rounded-xl border text-xs ${isCorrect ? 'bg-emerald-950/20 border-emerald-500/40 text-emerald-300' : 'bg-slate-950/40 border-slate-800/60 text-slate-300'}`}>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {formula.isEdited && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    const newQs = [...quizData.questions];
-                                    newQs[idx].correct_answer = letter;
-                                    setQuizData({ ...quizData, questions: newQs });
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleUpdateFormulaLatex(formula.id, formula.originalLatex);
                                   }}
-                                  title="Jadikan kunci jawaban"
-                                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 transition-colors ${isCorrect ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400 hover:bg-indigo-600 hover:text-white'}`}
+                                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600 hover:bg-slate-50"
+                                  title="Kembalikan ke hasil parsing asli"
                                 >
-                                  {letter}
+                                  <RotateCcw className="h-3 w-3" />
+                                  Reset
                                 </button>
-                                <input
-                                  type="text"
-                                  value={opt}
-                                  onChange={(e) => {
-                                    const newQs = [...quizData.questions];
-                                    if (newQs[idx].options) {
-                                      newQs[idx].options![oIdx] = e.target.value;
-                                    }
-                                    setQuizData({ ...quizData, questions: newQs });
-                                  }}
-                                  className="w-full bg-transparent border-none focus:outline-none text-slate-200 text-xs"
-                                />
-                                {isCorrect && (
-                                  <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded font-medium shrink-0">Kunci</span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleCopyLatex(formula.id, formula.latex);
+                                }}
+                                className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                {copiedId === formula.id ? (
+                                  <Check className="h-3 w-3 text-emerald-600" />
+                                ) : (
+                                  <Copy className="h-3 w-3" />
                                 )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {/* Matching rows and columns editor */}
-                      {q.type === 'matching' && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-950/50 border border-violet-500/20 rounded-xl p-3">
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-semibold text-violet-300">Baris (Pernyataan Kiri)</span>
+                                {copiedId === formula.id ? 'Tersalin' : 'Salin LaTeX'}
+                              </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const newQs = [...quizData.questions];
-                                  const cur = newQs[idx].matching_rows || [];
-                                  newQs[idx].matching_rows = [...cur, `${cur.length + 1}. Pernyataan ${cur.length + 1}`];
-                                  setQuizData({ ...quizData, questions: newQs });
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setAiTarget({
+                                    kind: 'formula',
+                                    formulaId: formula.id,
+                                    formulaIndex: formula.index,
+                                    latex: formula.latex,
+                                    displayMode: formula.displayMode,
+                                    contextText: formula.contextText,
+                                  });
                                 }}
-                                className="text-[10px] text-violet-400 hover:text-violet-300 flex items-center gap-0.5"
+                                className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
                               >
-                                <Plus className="w-3 h-3" /> Baris
+                                <Sparkles className="h-3 w-3" />
+                                AI
                               </button>
                             </div>
-                            {(q.matching_rows || []).map((row, rIdx) => (
-                              <div key={rIdx} className="flex items-center gap-1.5">
-                                <input
-                                  type="text"
-                                  value={row}
-                                  onChange={(e) => {
-                                    const newQs = [...quizData.questions];
-                                    const arr = [...(newQs[idx].matching_rows || [])];
-                                    arr[rIdx] = e.target.value;
-                                    newQs[idx].matching_rows = arr;
-                                    setQuizData({ ...quizData, questions: newQs });
-                                  }}
-                                  className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const newQs = [...quizData.questions];
-                                    newQs[idx].matching_rows = (newQs[idx].matching_rows || []).filter((_, i) => i !== rIdx);
-                                    setQuizData({ ...quizData, questions: newQs });
-                                  }}
-                                  className="text-slate-500 hover:text-rose-400"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            ))}
                           </div>
 
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-semibold text-indigo-300">Kolom (Pilihan Pasangan)</span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const newQs = [...quizData.questions];
-                                  const cur = newQs[idx].matching_columns || [];
-                                  const letter = String.fromCharCode(65 + cur.length);
-                                  newQs[idx].matching_columns = [...cur, `${letter}. Pasangan ${letter}`];
-                                  setQuizData({ ...quizData, questions: newQs });
-                                }}
-                                className="text-[10px] text-indigo-400 hover:text-indigo-300 flex items-center gap-0.5"
-                              >
-                                <Plus className="w-3 h-3" /> Kolom
-                              </button>
-                            </div>
-                            {(q.matching_columns || []).map((col, cIdx) => (
-                              <div key={cIdx} className="flex items-center gap-1.5">
-                                <input
-                                  type="text"
-                                  value={col}
-                                  onChange={(e) => {
-                                    const newQs = [...quizData.questions];
-                                    const arr = [...(newQs[idx].matching_columns || [])];
-                                    arr[cIdx] = e.target.value;
-                                    newQs[idx].matching_columns = arr;
-                                    setQuizData({ ...quizData, questions: newQs });
-                                  }}
-                                  className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const newQs = [...quizData.questions];
-                                    newQs[idx].matching_columns = (newQs[idx].matching_columns || []).filter((_, i) => i !== cIdx);
-                                    setQuizData({ ...quizData, questions: newQs });
-                                  }}
-                                  className="text-slate-500 hover:text-rose-400"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            ))}
+                          {/* Pratinjau KaTeX langsung */}
+                          <div className="mt-2.5 overflow-x-auto rounded-md border border-slate-200 bg-white px-3 py-2.5">
+                            <KatexMath latex={formula.latex} displayMode={true} />
                           </div>
-                        </div>
-                      )}
 
-                      {/* Editable answer key for short_answer or matching */}
-                      {(q.type === 'short_answer' || q.type === 'matching') && (
-                        <div className="flex items-center gap-2 pt-1">
-                          <label className="text-[11px] text-emerald-400 font-medium shrink-0">Kunci Referensi:</label>
-                          <input
-                            type="text"
-                            value={q.correct_answer || ''}
-                            placeholder={q.type === 'matching' ? 'Contoh: 1-B, 2-C, 3-A' : 'Contoh: 10'}
-                            onChange={(e) => {
-                              const newQs = [...quizData.questions];
-                              newQs[idx].correct_answer = e.target.value;
-                              setQuizData({ ...quizData, questions: newQs });
-                            }}
-                            className="w-full bg-slate-950 border border-emerald-500/30 rounded-lg px-2.5 py-1 text-xs text-emerald-300 focus:outline-none focus:border-emerald-400"
+                          {/* Input LaTeX yang bisa diedit */}
+                          <textarea
+                            value={formula.latex}
+                            onChange={(e) => handleUpdateFormulaLatex(formula.id, e.target.value)}
+                            rows={2}
+                            aria-label={`Edit LaTeX Rumus ${formula.index}`}
+                            className="mt-2 w-full rounded-md border border-slate-200 bg-slate-50 p-2 font-mono text-xs text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
                           />
                         </div>
-                      )}
-
-                      {/* Correct answer indicator for MC */}
-                      {(q.type === 'multiple_choice' || q.type === 'true_false') && q.correct_answer && (
-                        <div className="text-[11px] text-emerald-400 font-medium flex items-center gap-1.5 pt-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Kunci Jawaban: {q.correct_answer}</span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </motion.div>
-          )}
-
-          {/* TAB 2: PREVIEW */}
-          {activeTab === 'preview' && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-6 shadow-xl backdrop-blur space-y-6">
-                {/* Form header preview */}
-                <div className="border-b border-indigo-500/30 pb-4">
-                  <span className="text-[10px] uppercase font-bold tracking-widest bg-indigo-500/10 text-indigo-400 border border-indigo-500/30 px-2.5 py-1 rounded-full">
-                    Pratinjau Google Form Kuis
-                  </span>
-                  <h2 className="text-xl font-bold text-slate-100 mt-2">{quizData.title}</h2>
-                  <p className="text-xs text-slate-400 mt-1">{quizData.description}</p>
+                      );
+                    })
+                  )}
                 </div>
-
-                {/* Mandatory respondent info fields */}
-                <div className="space-y-3 bg-slate-950/60 p-4 rounded-xl border border-slate-800/80">
-                  <div className="text-xs font-semibold text-indigo-400 mb-2">Informasi Responden (Wajib):</div>
-                  <div className="space-y-2">
-                    <div>
-                      <label className="text-xs text-slate-400 block mb-1">Nama Lengkap *</label>
-                      <input type="text" disabled placeholder="Jawaban anda..." className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-slate-500" />
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">Kelas *</label>
-                        <input type="text" disabled placeholder="Contoh: 8A" className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-slate-500" />
-                      </div>
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">Nomor Absen *</label>
-                        <input type="text" disabled placeholder="Contoh: 15" className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-slate-500" />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Questions preview */}
-                <div className="space-y-4">
-                  {quizData.questions.map((q, idx) => {
-                    const qNum = q.number || idx + 1;
-                    const typeBadge =
-                      q.type === 'multiple_choice'
-                        ? 'Pilihan Ganda'
-                        : q.type === 'true_false'
-                          ? 'Benar / Salah'
-                          : q.type === 'short_answer'
-                            ? 'Isian Singkat'
-                            : q.type === 'matching'
-                              ? 'Menjodohkan'
-                              : 'Esai / Uraian';
-
-                    return (
-                      <div key={idx} className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4 space-y-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-300 whitespace-pre-wrap">
-                            {qNum}. {q.question_text}
-                          </span>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[10px] bg-indigo-500/10 text-indigo-300 px-2 py-0.5 rounded border border-indigo-500/20">
-                              {typeBadge}
-                            </span>
-                            <span className="text-[10px] bg-slate-900 text-slate-400 px-2 py-0.5 rounded border border-slate-800">
-                              {q.points} Poin
-                            </span>
-                          </div>
-                        </div>
-
-                        {(q.type === 'multiple_choice' || q.type === 'true_false') && q.options && q.options.length > 0 && (
-                          <div className="space-y-2 pl-2">
-                            {q.options.map((opt, oIdx) => (
-                              <label key={oIdx} className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                                <input type="radio" name={`preview-q-${qNum}-${idx}`} className="text-indigo-600 focus:ring-indigo-500 bg-slate-900 border-slate-700" />
-                                <span>{opt}</span>
-                              </label>
-                            ))}
-                          </div>
-                        )}
-
-                        {q.type === 'short_answer' && (
-                          <input type="text" disabled placeholder="Jawaban singkat..." className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-slate-500" />
-                        )}
-
-                        {q.type === 'matching' && (
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-xs border-collapse">
-                              <thead>
-                                <tr className="border-b border-slate-800">
-                                  <th className="text-left py-2 pr-3 text-slate-400 font-medium">Pernyataan</th>
-                                  {(q.matching_columns && q.matching_columns.length > 0 ? q.matching_columns : ['A. Pasangan A', 'B. Pasangan B']).map((col, cIdx) => (
-                                    <th key={cIdx} className="py-2 px-2 text-center text-slate-300 font-medium">
-                                      {col}
-                                    </th>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {(q.matching_rows && q.matching_rows.length > 0 ? q.matching_rows : ['1. Pernyataan 1', '2. Pernyataan 2']).map((row, rIdx) => (
-                                  <tr key={rIdx} className="border-b border-slate-900/80">
-                                    <td className="py-2 pr-3 text-slate-300">{row}</td>
-                                    {(q.matching_columns && q.matching_columns.length > 0 ? q.matching_columns : ['A. Pasangan A', 'B. Pasangan B']).map((_, cIdx) => (
-                                      <td key={cIdx} className="py-2 px-2 text-center">
-                                        <input
-                                          type="radio"
-                                          name={`preview-grid-${idx}-${rIdx}`}
-                                          className="text-indigo-600 focus:ring-indigo-500 bg-slate-900 border-slate-700"
-                                        />
-                                      </td>
-                                    ))}
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-
-                        {q.type === 'essay' && (
-                          <textarea disabled rows={3} placeholder="Jawaban uraian / esai..." className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-slate-500" />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* TAB 3: SCRIPT GENERATOR & EXPORT */}
-          {activeTab === 'script' && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-              
-              {/* Summary stats card */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-center">
-                  <span className="text-[10px] text-slate-400 block mb-1">Total Soal</span>
-                  <span className="text-lg font-bold text-indigo-400">{quizData.questions.length}</span>
-                </div>
-                <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-center">
-                  <span className="text-[10px] text-slate-400 block mb-1">Pilihan Ganda</span>
-                  <span className="text-lg font-bold text-emerald-400">{mcCount}</span>
-                </div>
-                <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-center">
-                  <span className="text-[10px] text-slate-400 block mb-1">Isian Singkat</span>
-                  <span className="text-lg font-bold text-sky-400">{shortCount}</span>
-                </div>
-                <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-center">
-                  <span className="text-[10px] text-slate-400 block mb-1">Menjodohkan</span>
-                  <span className="text-lg font-bold text-violet-400">{matchingCount}</span>
-                </div>
-                <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-center col-span-2 sm:col-span-1">
-                  <span className="text-[10px] text-slate-400 block mb-1">Isian & Esai</span>
-                  <span className="text-lg font-bold text-amber-400">{essayCount}</span>
-                </div>
-              </div>
-
-              {/* Checklist manual jika ada gambar */}
-              {imageNotesList.length > 0 && (
-                <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-xs text-amber-200 space-y-2">
-                  <div className="font-semibold flex items-center gap-2 text-amber-300">
-                    <AlertCircle className="w-4 h-4" />
-                    <span>Perhatian: Soal dengan Gambar / Tabel / Rumus (Cek Manual)</span>
-                  </div>
-                  <p className="text-amber-200/80">
-                    Google Apps Script tidak dapat otomatis menyisipkan gambar dari file lokal. Soal berikut mengandung tag gambar/tabel dan perlu ditambahkan gambarnya secara manual setelah form terbuat:
-                  </p>
-                  <ul className="list-disc list-inside space-y-1 font-mono text-[11px]">
-                    {imageNotesList.map((item, i) => (
-                      <li key={i}>Soal No. {item.num} (Cek teks: "{item.text.substring(0, 60)}...")</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Code Viewer Container */}
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-5 shadow-xl backdrop-blur space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Code className="w-4 h-4 text-indigo-400" />
-                    <h2 className="text-sm font-semibold text-slate-200">Kode Google Apps Script (.gs)</h2>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={handleCopyCode}
-                      className="bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-indigo-600/30 transition-all"
-                    >
-                      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      {copied ? 'Berhasil Disalin!' : 'Salin Kode'}
-                    </button>
-                    <button
-                      onClick={handleDownloadFile}
-                      className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-slate-700 transition-all"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Unduh .gs
-                    </button>
-                  </div>
-                </div>
-
-                <div className="relative">
-                  <pre className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-[11px] font-mono text-slate-300 overflow-x-auto max-h-[450px] leading-relaxed">
-                    {appsScriptCode}
-                  </pre>
-                </div>
-
-                {/* Instructions Box */}
-                <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-2 text-xs">
-                  <div className="font-semibold text-slate-200 flex items-center gap-1.5">
-                    <HelpIcon className="w-4 h-4 text-indigo-400" />
-                    <span>Cara Menjalankan di Google Apps Script:</span>
-                  </div>
-                  <ol className="list-decimal list-inside space-y-1 text-slate-400">
-                    <li>Buka <a href="https://script.google.com" target="_blank" rel="noreferrer" className="text-indigo-400 underline inline-flex items-center gap-0.5">script.google.com <ExternalLink className="w-3 h-3" /></a> dan buat proyek baru.</li>
-                    <li>Hapus semua kode bawaan, lalu tempelkan kode di atas.</li>
-                    <li>Klik tombol <strong className="text-slate-200">Run / Jalankan</strong> (atau fungsi <code className="text-indigo-300">buatKuis</code>).</li>
-                    <li>Berikan izin akses (permissions) Google Form saat diminta.</li>
-                    <li>Lihat hasil URL Edit dan Published Google Form di menu <strong className="text-slate-200">Execution Log</strong> (Ctrl+Enter).</li>
-                  </ol>
-                </div>
-              </div>
-
-            </motion.div>
-          )}
-
-        </div>
-
+              </aside>
+            </div>
+              </>
+            )}
+          </div>
+        )}
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950 py-4 text-center text-xs text-slate-500 space-y-1">
-        <div>File to Google Form • Generator Google Form & Apps Script Otomatis</div>
-        <div className="text-indigo-400 font-medium">Admin Master: Aspian La Ode Madimu S.Pd Gr</div>
-      </footer>
+      <AiAnalysisModal
+        target={aiTarget}
+        onClose={() => setAiTarget(null)}
+        onApplyLatexToFormula={handleUpdateFormulaLatex}
+        onAddTranscribedFormula={handleAddTranscribedFormula}
+      />
     </div>
   );
 }
+
+export default App;
