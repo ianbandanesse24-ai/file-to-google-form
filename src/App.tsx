@@ -11,6 +11,7 @@ import {
   HelpCircle as HelpIcon, Play, ExternalLink, FileUp, FileCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import mammoth from 'mammoth';
 
 // Sample presets for instant testing
 const SAMPLE_PRESETS = [
@@ -337,6 +338,17 @@ export default function App() {
     }
   };
 
+  const base64ToArrayBuffer = (dataUrl: string): ArrayBuffer => {
+    const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+    const binary = atob(base64);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes.buffer;
+  };
+
   const parseWithServer = async (payload: {
     rawText?: string;
     fileData?: string;
@@ -351,6 +363,45 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+
+      if (res.status === 405) {
+        // Static/preview host does not serve Express POST /api/* endpoints
+        const lowerName = (payload.fileName || '').toLowerCase();
+        const isDocx =
+          lowerName.endsWith('.docx') ||
+          (payload.mimeType || '').includes('wordprocessingml');
+
+        if (payload.rawText) {
+          parseLocally(payload.rawText);
+          setActiveTab('editor');
+          setError(
+            'Catatan (HTTP 405): Server backend AI tidak aktif pada pratinjau statis ini, sehingga teks soal diproses secara lokal di browser.'
+          );
+          return;
+        }
+
+        if (payload.fileData && isDocx) {
+          const arrayBuffer = base64ToArrayBuffer(payload.fileData);
+          const result = await mammoth.extractRawText({ arrayBuffer });
+          const extracted = (result.value || '').trim();
+          if (!extracted) {
+            throw new Error(
+              'File .docx kosong atau teks tidak terbaca. Silakan salin isi soal langsung ke kotak teks.'
+            );
+          }
+          setRawText(extracted);
+          parseLocally(extracted);
+          setActiveTab('editor');
+          setError(
+            'Catatan (HTTP 405): Server backend AI tidak aktif pada pratinjau statis ini, sehingga dokumen Word diekstrak dan diproses secara lokal di browser.'
+          );
+          return;
+        }
+
+        throw new Error(
+          'Gagal memproses paket soal (HTTP 405): Server backend AI tidak aktif pada URL pratinjau statis ini. Gunakan URL Development atau salin teks / unggah file .docx atau .txt.'
+        );
+      }
 
       const contentType = res.headers.get('content-type') || '';
       const data = contentType.includes('application/json')

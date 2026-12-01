@@ -226,33 +226,37 @@ async function generateWithRetryAndFallback(
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '25mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-  // Initialize Gemini AI SDK with required User-Agent header
-  const apiKey = process.env.GEMINI_API_KEY || '';
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
+  app.options(['/api/parse-quiz', '/api/parse-quiz/'], (_req, res) => {
+    res.sendStatus(204);
   });
 
   // API endpoint to parse exam raw text or uploaded PDF/DOC/DOCX files into structured quiz format using Gemini AI
-  app.post('/api/parse-quiz', async (req, res) => {
+  app.post(['/api/parse-quiz', '/api/parse-quiz/'], async (req, res) => {
     try {
       const { rawText, fileData, mimeType, fileName } = req.body;
       if (!rawText && !fileData) {
         return res.status(400).json({ error: 'rawText or fileData is required.' });
       }
 
-      if (!process.env.GEMINI_API_KEY) {
+      const apiKey = process.env.GEMINI_API_KEY || '';
+      if (!apiKey) {
         return res.status(500).json({
           error: 'GEMINI_API_KEY is not configured. Please set GEMINI_API_KEY in Settings > Secrets.',
         });
       }
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
 
       const prompt = `
 Anda adalah asisten pembuat kuis Google Form ("File to Google Form") yang ahli menyajikan konten matematika, sains, dan teknis secara rapi menggunakan Unicode.
@@ -362,6 +366,10 @@ ATURAN PARSING & PENYAJIAN KONTEN:
           : error?.message || 'Failed to parse quiz document.';
       return res.status(status).json({ error: message });
     }
+  });
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
   });
 
   // Vite middleware for development
