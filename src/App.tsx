@@ -478,8 +478,8 @@ export default function App() {
         body: JSON.stringify(payload),
       });
 
-      if (res.status === 405) {
-        // Static/preview host does not serve Express POST /api/* endpoints — handle in-browser!
+      if (res.status === 405 || res.status === 404 || res.status === 501) {
+        // Static/Cloudflare host without active AI backend — handle in-browser!
         const lowerName = (payload.fileName || '').toLowerCase();
         const isDocx =
           lowerName.endsWith('.docx') ||
@@ -494,7 +494,9 @@ export default function App() {
           parseLocally(payload.rawText);
           setActiveTab('editor');
           setError(
-            'Mode Lokal (Pratinjau Statis): Soal diproses otomatis di browser. Periksa hasil pada tab Editor Soal.'
+            res.status === 501
+              ? 'Mode Lokal: GEMINI_API_KEY belum diatur di Cloudflare Pages, sehingga soal diproses langsung di browser.'
+              : 'Mode Lokal: Soal berhasil diproses otomatis langsung di browser. Periksa hasil pada tab Editor Soal.'
           );
           return;
         }
@@ -512,7 +514,7 @@ export default function App() {
           parseLocally(extracted);
           setActiveTab('editor');
           setError(
-            'Mode Lokal (Pratinjau Statis): Dokumen Word (.docx) berhasil diekstrak dan diproses langsung di browser.'
+            'Mode Lokal: Dokumen Word (.docx) berhasil diekstrak dan diproses langsung di browser.'
           );
           return;
         }
@@ -522,14 +524,14 @@ export default function App() {
           const extracted = await extractTextFromPdfBuffer(arrayBuffer);
           if (!extracted) {
             throw new Error(
-              'PDF ini tampak berupa hasil scan gambar tanpa teks. Silakan gunakan URL Development (AI Vision) atau salin teks soal ke kotak teks.'
+              'PDF ini tampak berupa hasil scan gambar tanpa teks. Aktifkan GEMINI_API_KEY di server/Cloudflare Pages untuk membaca PDF scan, atau salin teks soal ke kotak teks.'
             );
           }
           setRawText(extracted);
           parseLocally(extracted);
           setActiveTab('editor');
           setError(
-            'Mode Lokal (Pratinjau Statis): Dokumen PDF berhasil diekstrak dan diproses langsung di browser.'
+            'Mode Lokal: Dokumen PDF berhasil diekstrak dan diproses langsung di browser.'
           );
           return;
         }
@@ -551,13 +553,13 @@ export default function App() {
           parseLocally(extracted);
           setActiveTab('editor');
           setError(
-            'Mode Lokal (Pratinjau Statis): Dokumen .doc berhasil diekstrak di browser. Silakan periksa hasilnya di Editor Soal.'
+            'Mode Lokal: Dokumen .doc berhasil diekstrak di browser. Silakan periksa hasilnya di Editor Soal.'
           );
           return;
         }
 
         throw new Error(
-          'Format file tidak didukung pada mode pratinjau statis. Gunakan file .pdf, .docx, .txt, atau tempel teks soal.'
+          'Format file tidak didukung pada mode lokal. Gunakan file .pdf, .docx, .txt, atau tempel teks soal.'
         );
       }
 
@@ -610,7 +612,11 @@ export default function App() {
     setUploadedFileName(file.name);
     setError(null);
     const reader = new FileReader();
-    const isText = file.type === 'text/plain' || file.name.endsWith('.txt') || file.name.endsWith('.md');
+    const lowerName = file.name.toLowerCase();
+    const isText = file.type === 'text/plain' || lowerName.endsWith('.txt') || lowerName.endsWith('.md');
+    const isDocx =
+      lowerName.endsWith('.docx') ||
+      file.type.includes('wordprocessingml');
 
     if (isText) {
       setUploadedFilePayload(null);
@@ -622,15 +628,35 @@ export default function App() {
         }
       };
       reader.readAsText(file);
+    } else if (isDocx) {
+      setUploadedFilePayload(null);
+      reader.onload = async (event) => {
+        const arrayBuffer = event.target?.result as ArrayBuffer;
+        if (arrayBuffer) {
+          try {
+            const result = await mammoth.extractRawText({ arrayBuffer });
+            const extracted = (result.value || '').trim();
+            if (!extracted) {
+              setError('File .docx kosong atau tidak terbaca.');
+              return;
+            }
+            setRawText(extracted);
+            await parseWithServer({ rawText: extracted, fileName: file.name });
+          } catch (err: any) {
+            setError(err?.message || 'Gagal membaca file .docx.');
+          }
+        }
+      };
+      reader.readAsArrayBuffer(file);
     } else {
       reader.onload = async (event) => {
         const base64Data = event.target?.result as string;
         if (base64Data) {
           const detectedMime =
             file.type ||
-            (file.name.toLowerCase().endsWith('.pdf')
+            (lowerName.endsWith('.pdf')
               ? 'application/pdf'
-              : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+              : 'application/msword');
           const payload = {
             fileData: base64Data,
             mimeType: detectedMime,
