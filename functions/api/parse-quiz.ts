@@ -145,15 +145,15 @@ export async function onRequestPost(context: CfContext): Promise<Response> {
 
     const prompt = `
 Anda adalah asisten pembuat kuis Google Form ("File to Google Form") yang ahli menyajikan konten matematika, sains, dan teknis secara rapi menggunakan Unicode.
-Analisis dokumen/teks paket soal berikut dan ubah menjadi struktur JSON kuis yang siap dimasukkan ke Google Form.
+Analisis SELURUH isi dokumen atau teks paket soal berikut dari awal sampai akhir tanpa ada yang terlewat, dan ubah menjadi struktur JSON kuis yang siap dimasukkan ke Google Form.
 
 ATURAN PARSING & PENYAJIAN KONTEN:
 1. Ekstrak Judul Kuis (mis. "Ulangan Harian Matematika Kelas 8") dan Petunjuk Pengerjaan (Deskripsi).
-2. Ekstrak SEMUA soal secara berurutan sesuai nomor aslinya. Jangan mengubah makna, meringkas, atau menambah soal baru.
+2. Ekstrak SEMUA soal secara berurutan sesuai nomor aslinya dari halaman pertama hingga halaman terakhir dokumen. Jangan mengubah makna, meringkas, atau melewatkan soal apa pun.
 3. Tentukan jenis pertanyaan: "multiple_choice" (pilihan ganda A-E), "short_answer" (isian singkat), "essay" (uraian/esai), atau "true_false" (benar/salah).
 4. Untuk pilihan ganda, ekstrak opsi pilihan A, B, C, D, E (atau A-D jika hanya 4).
 5. Ekstrak KUNCI JAWABAN jika ada di teks/dokumen (mis. "Kunci: A" atau bagian kunci jawaban di akhir dokumen). Jika tidak ada atau tidak jelas, isi string kosong "". Jangan menebak jika ambigu.
-6. Berikan default points (mis. 2 untuk pilihan ganda/isian, 0 untuk uraian).
+6. Ekstrak POIN SOAL (points) sesuai dengan bobot nilai yang tertera pada setiap soal di dokumen (mis. 2, 3, 5). Jika tidak disebutkan pada soal, gunakan nilai default_points (mis. 2 untuk pilihan ganda, 0 untuk esai).
 7. ATURAN RUMUS MATEMATIKA, KIMIA, FISIKA & SIMBOL (DILARANG MEMAKAI LATEX):
    - DILARANG keras memakai sintaks LaTeX: tanpa tanda $, $$, \\frac, \\sqrt, \\sum, \\(, \\[, dan sejenisnya (karena Google Form tidak merender LaTeX).
    - Konversi seluruh rumus, pangkat, indeks, pecahan, akar, reaksi kimia, dan notasi sains menjadi teks biasa dengan simbol Unicode yang rapi:
