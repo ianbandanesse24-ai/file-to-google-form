@@ -147,13 +147,20 @@ export async function onRequestPost(context: CfContext): Promise<Response> {
 Anda adalah asisten pembuat kuis Google Form ("File to Google Form") yang ahli menganalisis dan membaca dokumen soal secara menyeluruh.
 Analisis SELURUH isi dokumen atau teks paket soal berikut dari awal sampai akhir tanpa ada yang terlewat, dan ubah menjadi struktur JSON kuis yang siap dimasukkan ke Google Form.
 
-ATURAN UTAMA ANALISIS & PARSING:
-1. Analisis dan baca secara teliti nomor soal, jumlah total soal, opsi pilihan jawaban (A, B, C, D, E), serta poin/bobot nilai masing-masing soal.
-2. Ekstrak SEMUA soal secara berurutan sesuai nomor aslinya dari halaman pertama hingga akhir dokumen tanpa ada yang terlewat atau diringkas.
-3. Tentukan jenis pertanyaan secara tepat: "multiple_choice" (pilihan ganda A-E), "short_answer" (isian singkat), "matching" (menjodohkan), "essay" (uraian/esai), atau "true_false" (benar/salah).
-4. Untuk pilihan ganda dan menjodohkan, ekstrak opsi pilihan atau pasangan dengan cermat (A, B, C, D, E).
-5. Ekstrak KUNCI JAWABAN jika ada di teks/dokumen (mis. "Kunci: A" atau bagian kunci jawaban di akhir dokumen). Jika tidak ada atau tidak jelas, isi string kosong "". Jangan menebak jika ambigu.
-6. Ekstrak POIN / BOBOT NILAI (points) sesuai dengan nilai yang tertera pada setiap soal di dokumen (mis. 2, 3, 5, 10). Jika tidak disebutkan pada soal, gunakan nilai default_points.
+ATURAN UTAMA ANALISIS & PEMETAAN MODEL TES:
+1. Analisis dan petakan model tes setiap soal secara tepat ke salah satu tipe:
+   - "multiple_choice": Pilihan Ganda (opsi pilihan A, B, C, D, E)
+   - "short_answer": Isian Singkat (jawaban singkat kata/angka/frasa)
+   - "matching": Menjodohkan (pasangan baris pernyataan/premis di kiri dan kolom pilihan jawaban di kanan)
+   - "essay": Esai / Uraian (pertanyaan deskriptif/penjelasan panjang)
+   - "true_false": Benar / Salah (pernyataan dengan dua opsi Benar atau Salah)
+2. Ekstrak SEMUA soal secara berurutan sesuai nomor aslinya dari awal hingga akhir dokumen tanpa ada yang terlewat.
+3. Untuk pilihan ganda, ekstrak opsi pilihan A, B, C, D, E secara lengkap.
+4. Untuk soal menjodohkan ("matching"), ekstrak:
+   - matching_rows: daftar pernyataan di baris (mis. ["1. Premis 1", "2. Premis 2", ...])
+   - matching_columns: daftar pilihan jawaban di kolom pasangan (mis. ["A. Opsi A", "B. Opsi B", ...])
+5. Ekstrak KUNCI JAWABAN jika ada di teks/dokumen. Jika tidak ada atau tidak jelas, isi string kosong "". Jangan menebak jika ambigu.
+6. Ekstrak POIN / BOBOT NILAI (points) sesuai dengan nilai yang tertera pada setiap soal di dokumen (mis. 2, 3, 5, 10). Jika tidak disebutkan pada soal, gunakan nilai default_points (mis. 2 untuk pilihan ganda/isian/menjodohkan, 0 untuk uraian).
 7. ATURAN RUMUS MATEMATIKA, KIMIA, FISIKA & SIMBOL (DILARANG MEMAKAI LATEX):
    - DILARANG keras memakai sintaks LaTeX: tanpa tanda $, $$, \\frac, \\sqrt, \\sum, \\(, \\[, dan sejenisnya (karena Google Form tidak merender LaTeX).
    - Konversi seluruh rumus, pangkat, indeks, pecahan, akar, reaksi kimia, dan notasi sains menjadi teks biasa dengan simbol Unicode yang rapi:
@@ -180,6 +187,8 @@ KEMBALIKAN HANYA OBJEK JSON DENGAN FORMAT:
       "type": "multiple_choice",
       "question_text": "Pertanyaan...",
       "options": ["A. ...", "B. ...", "C. ...", "D. ..."],
+      "matching_rows": ["1. ...", "2. ..."],
+      "matching_columns": ["A. ...", "B. ..."],
       "correct_answer": "A",
       "points": 2,
       "image_note": ""
@@ -249,14 +258,43 @@ KEMBALIKAN HANYA OBJEK JSON DENGAN FORMAT:
         if (!textResult) {
           return jsonResponse({ error: 'Respons kosong dari Gemini AI.' }, 500);
         }
+        const normalizeQuestionType = (t: string, q: any): string => {
+          const lower = String(t || '').toLowerCase().trim();
+          if (lower.includes('match') || lower.includes('jodoh') || lower.includes('pasang') || lower.includes('grid')) {
+            return 'matching';
+          }
+          if (lower.includes('short') || lower.includes('isian') || lower.includes('singkat')) {
+            return 'short_answer';
+          }
+          if (lower.includes('essay') || lower.includes('esai') || lower.includes('uraian') || lower.includes('paragraph')) {
+            return 'essay';
+          }
+          if (lower.includes('true') || lower.includes('benar')) {
+            return 'true_false';
+          }
+          if (lower.includes('multi') || lower.includes('pilihan') || lower.includes('ganda')) {
+            return 'multiple_choice';
+          }
+          if (Array.isArray(q?.matching_rows) && q.matching_rows.length > 0) return 'matching';
+          if (Array.isArray(q?.options) && q.options.length > 0) return 'multiple_choice';
+          return 'short_answer';
+        };
+
         const parsedData = JSON.parse(String(textResult).trim());
         if (Array.isArray(parsedData.questions)) {
           parsedData.questions = parsedData.questions.map((q: any) => ({
             ...q,
+            type: normalizeQuestionType(q.type, q),
             question_text: sanitizeLatexToUnicode(q.question_text || ''),
             options: Array.isArray(q.options)
               ? q.options.map((opt: string) => sanitizeLatexToUnicode(opt))
               : q.options,
+            matching_rows: Array.isArray(q.matching_rows)
+              ? q.matching_rows.map((row: string) => sanitizeLatexToUnicode(row))
+              : q.matching_rows,
+            matching_columns: Array.isArray(q.matching_columns)
+              ? q.matching_columns.map((col: string) => sanitizeLatexToUnicode(col))
+              : q.matching_columns,
           }));
         }
         return jsonResponse({

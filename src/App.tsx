@@ -21,11 +21,12 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 const SAMPLE_PRESETS = [
   {
     id: 'math-8',
-    name: 'Ulangan Harian Matematika Kelas 8',
-    category: 'Matematika',
+    name: 'Paket Lengkap 4 Tipe Soal (PG, Isian, Menjodohkan, Esai)',
+    category: 'Matematika Kelas 8',
     text: `Judul: Ulangan Harian Matematika Kelas 8 - Aljabar & Persamaan
-Deskripsi: Kerjakan soal-soal berikut dengan teliti. Pilih satu jawaban yang paling tepat untuk pilihan ganda.
+Deskripsi: Kerjakan seluruh bagian soal (Pilihan Ganda, Isian Singkat, Menjodohkan, dan Esai/Uraian) dengan teliti.
 
+I. Soal Pilihan Ganda
 1. Bentuk sederhana dari 3(2x - 5) + 4(x + 2) adalah...
 A. 10x - 7
 B. 10x - 15
@@ -35,33 +36,24 @@ E. 6x + 7
 Kunci: A
 Poin: 2
 
+II. Soal Isian Singkat
 2. Nilai x yang memenuhi persamaan 2(x + 3) = 3x - 4 adalah...
-A. 6
-B. 8
-C. 10
-D. 12
-E. 14
-Kunci: C
+Jenis: isian singkat
+Kunci: 10
 Poin: 2
 
-3. [GAMBAR/TABEL: Grafik fungsi kuadrat y = x² − 4x + 3] Tentukan titik potong sumbu x dari fungsi tersebut!
-A. (1,0) dan (3,0)
-B. (-1,0) dan (-3,0)
-C. (0,1) dan (0,3)
-D. (2,0) dan (3,0)
-E. (1,0) dan (-3,0)
-Kunci: A
+III. Soal Menjodohkan
+3. Jodohkan bentuk aljabar di kolom kiri dengan hasil penjabaran yang tepat di kolom kanan!
+Jenis: menjodohkan
+Baris: 1. (x + 2)(x + 3) | 2. (x - 4)(x + 2) | 3. (2x + 1)(x - 3)
+Kolom: A. 2x² - 5x - 3 | B. x² + 5x + 6 | C. x² - 2x - 8
+Kunci: 1-B, 2-C, 3-A
 Poin: 3
 
+IV. Soal Uraian / Esai
 4. Sebutkan rumus umum persamaan garis lurus dan jelaskan komponen gradiennya!
 Jenis: uraian
-Poin: 5
-
-5. Hasil dari (2x − 3)(x + 4) adalah 2x² + 5x − 12. Apakah pernyataan ini Benar atau Salah?
-A. Benar
-B. Salah
-Kunci: A
-Poin: 2`
+Poin: 5`
   },
   {
     id: 'bio-11',
@@ -139,9 +131,11 @@ Poin: 2`
 
 interface QuestionItem {
   number: number;
-  type: 'multiple_choice' | 'short_answer' | 'essay' | 'true_false';
+  type: 'multiple_choice' | 'short_answer' | 'essay' | 'true_false' | 'matching';
   question_text: string;
   options?: string[];
+  matching_rows?: string[];
+  matching_columns?: string[];
   correct_answer?: string;
   points: number;
   image_note?: string;
@@ -171,10 +165,12 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'editor' | 'preview' | 'script'>('script');
   const [copied, setCopied] = useState(false);
 
+  const [typeFilter, setTypeFilter] = useState<'all' | 'multiple_choice' | 'short_answer' | 'matching' | 'essay'>('all');
+
   // Quiz state
   const [quizData, setQuizData] = useState<QuizData>({
     title: 'Ulangan Harian Matematika Kelas 8 - Aljabar & Persamaan',
-    description: 'Kerjakan soal-soal berikut dengan teliti. Pilih satu jawaban yang paling tepat untuk pilihan ganda.',
+    description: 'Kerjakan seluruh bagian soal (Pilihan Ganda, Isian Singkat, Menjodohkan, dan Esai/Uraian) dengan teliti.',
     shuffle_questions: true,
     limit_one_response: true,
     show_score: true,
@@ -190,38 +186,59 @@ export default function App() {
       },
       {
         number: 2,
-        type: 'multiple_choice',
+        type: 'short_answer',
         question_text: 'Nilai x yang memenuhi persamaan 2(x + 3) = 3x - 4 adalah...',
-        options: ['A. 6', 'B. 8', 'C. 10', 'D. 12', 'E. 14'],
-        correct_answer: 'C',
+        correct_answer: '10',
         points: 2
       },
       {
         number: 3,
-        type: 'multiple_choice',
-        question_text: '[GAMBAR/TABEL: Grafik fungsi kuadrat y = x² − 4x + 3] Tentukan titik potong sumbu x dari fungsi tersebut!',
-        options: ['A. (1,0) dan (3,0)', 'B. (-1,0) dan (-3,0)', 'C. (0,1) dan (0,3)', 'D. (2,0) dan (3,0)', 'E. (1,0) dan (-3,0)'],
-        correct_answer: 'A',
-        points: 3,
-        image_note: 'Grafik fungsi kuadrat y = x² − 4x + 3'
+        type: 'matching',
+        question_text: 'Jodohkan bentuk aljabar di kolom kiri dengan hasil penjabaran yang tepat di kolom kanan!',
+        matching_rows: [
+          '1. (x + 2)(x + 3)',
+          '2. (x - 4)(x + 2)',
+          '3. (2x + 1)(x - 3)'
+        ],
+        matching_columns: [
+          'A. 2x² - 5x - 3',
+          'B. x² + 5x + 6',
+          'C. x² - 2x - 8'
+        ],
+        correct_answer: '1-B, 2-C, 3-A',
+        points: 3
       },
       {
         number: 4,
         type: 'essay',
         question_text: 'Sebutkan rumus umum persamaan garis lurus dan jelaskan komponen gradiennya!',
         points: 5
-      },
-      {
-        number: 5,
-        type: 'multiple_choice',
-        question_text: 'Hasil dari (2x − 3)(x + 4) adalah 2x² + 5x − 12. Apakah pernyataan ini Benar atau Salah?',
-        options: ['A. Benar', 'B. Salah'],
-        correct_answer: 'A',
-        points: 2
       }
     ],
     ambiguous_questions: []
   });
+
+  const normalizeQuestionType = (t: string, q?: Partial<QuestionItem>): QuestionItem['type'] => {
+    const lower = String(t || '').toLowerCase().trim();
+    if (lower.includes('match') || lower.includes('jodoh') || lower.includes('pasang') || lower.includes('grid')) {
+      return 'matching';
+    }
+    if (lower.includes('short') || lower.includes('isian') || lower.includes('singkat')) {
+      return 'short_answer';
+    }
+    if (lower.includes('essay') || lower.includes('esai') || lower.includes('uraian') || lower.includes('paragraph')) {
+      return 'essay';
+    }
+    if (lower.includes('true') || lower.includes('benar')) {
+      return 'true_false';
+    }
+    if (lower.includes('multi') || lower.includes('pilihan') || lower.includes('ganda')) {
+      return 'multiple_choice';
+    }
+    if (q?.matching_rows && q.matching_rows.length > 0) return 'matching';
+    if (q?.options && q.options.length > 0) return 'multiple_choice';
+    return 'short_answer';
+  };
 
   // Client-side parser (used for presets and HTTP 405 static-preview fallback)
   const parseLocally = (text: string) => {
@@ -265,7 +282,31 @@ export default function App() {
       const questions: QuestionItem[] = [];
       let currentQ: Partial<QuestionItem> | null = null;
       let currentOptions: string[] = [];
-      let sectionType: 'multiple_choice' | 'short_answer' | 'essay' | null = null;
+      let currentRows: string[] = [];
+      let currentCols: string[] = [];
+      let sectionType: QuestionItem['type'] | null = null;
+
+      const finalizeCurrentQuestion = () => {
+        if (!currentQ || !currentQ.question_text) return;
+        if (currentRows.length > 0 || currentCols.length > 0 || currentQ.type === 'matching') {
+          currentQ.type = 'matching';
+          currentQ.matching_rows = currentRows.length > 0 ? [...currentRows] : ['1. Pernyataan 1', '2. Pernyataan 2'];
+          currentQ.matching_columns = currentCols.length > 0 ? [...currentCols] : ['A. Pasangan A', 'B. Pasangan B'];
+        } else if (currentOptions.length > 0) {
+          currentQ.options = [...currentOptions];
+          const isTrueFalse =
+            currentOptions.length === 2 &&
+            currentOptions.some(o => /\bbenar\b/i.test(o)) &&
+            currentOptions.some(o => /\bsalah\b/i.test(o));
+          currentQ.type = isTrueFalse ? 'true_false' : 'multiple_choice';
+        } else if (!currentQ.type) {
+          currentQ.type = sectionType || 'short_answer';
+        }
+        if (!currentQ.correct_answer && currentQ.number && answerKeyMap[currentQ.number]) {
+          currentQ.correct_answer = answerKeyMap[currentQ.number];
+        }
+        questions.push(currentQ as QuestionItem);
+      };
 
       for (let i = 0; i < expandedLines.length; i++) {
         const line = expandedLines[i];
@@ -278,8 +319,8 @@ export default function App() {
           continue;
         }
 
-        // Detect title from early uppercase header lines before first question
-        if (questions.length === 0 && !currentQ && i < 3 && !/^\d+[\.\)]\s*/.test(line)) {
+        // Detect title from early header lines before first question
+        if (questions.length === 0 && !currentQ && i < 3 && !/^\d+[\.\)]\s*/.test(line) && !/^(I+|A|B|C|D)\.?\s+/i.test(line)) {
           if (title === 'Kuis Google Form' && line.length > 5 && line.length < 120) {
             title = line;
             continue;
@@ -287,76 +328,125 @@ export default function App() {
         }
 
         // Detect section type headers
-        if (/^(I+|A|B|C|\d+)?\.?\s*(soal\s+)?(uraian|esai|essay)\b/i.test(line)) {
+        if (/^(I+|IV|V|[A-E]|\d+)?\.?\s*(soal\s+)?(menjodohkan|jodohkan|matching|pasangkan)\b/i.test(line)) {
+          sectionType = 'matching';
+          continue;
+        }
+        if (/^(I+|IV|V|[A-E]|\d+)?\.?\s*(soal\s+)?(uraian|esai|essay)\b/i.test(line)) {
           sectionType = 'essay';
           continue;
         }
-        if (/^(I+|A|B|C|\d+)?\.?\s*(soal\s+)?(isian\s+singkat|isian)\b/i.test(line)) {
+        if (/^(I+|IV|V|[A-E]|\d+)?\.?\s*(soal\s+)?(isian\s+singkat|isian|short\s+answer)\b/i.test(line)) {
           sectionType = 'short_answer';
           continue;
         }
-        if (/^(I+|A|B|C|\d+)?\.?\s*(soal\s+)?pilihan\s+ganda\b/i.test(line)) {
+        if (/^(I+|IV|V|[A-E]|\d+)?\.?\s*(soal\s+)?(pilihan\s+ganda|multiple\s+choice)\b/i.test(line)) {
           sectionType = 'multiple_choice';
+          continue;
+        }
+        if (/^(I+|IV|V|[A-E]|\d+)?\.?\s*(soal\s+)?(benar\s*[\/\-]\s*salah|true\s*[\/\-]\s*false)\b/i.test(line)) {
+          sectionType = 'true_false';
           continue;
         }
 
         // Match question number like "1.", "2.", "1)"
         const qMatch = line.match(/^(\d+)[\.\)]\s*(.*)$/);
-        if (qMatch) {
-          if (currentQ && currentQ.question_text) {
-            if (currentOptions.length > 0) {
-              currentQ.options = [...currentOptions];
-              currentQ.type = 'multiple_choice';
-            } else if (!currentQ.type) {
-              currentQ.type = sectionType === 'essay' ? 'essay' : 'short_answer';
-            }
-            if (!currentQ.correct_answer && currentQ.number && answerKeyMap[currentQ.number]) {
-              currentQ.correct_answer = answerKeyMap[currentQ.number];
-            }
-            questions.push(currentQ as QuestionItem);
+        if (qMatch && !(currentQ?.type === 'matching' && currentRows.length === 0 && /^(baris|kolom)/i.test(line))) {
+          // If inside a matching question and line looks like "1. Premis -> Jawaban" or sub-item after question text
+          const isMatchingPair =
+            (currentQ?.type === 'matching' || sectionType === 'matching') &&
+            currentQ !== null &&
+            (line.includes('->') || line.includes('=>') || line.includes('—'));
+
+          if (isMatchingPair && currentQ) {
+            const sep = line.includes('->') ? '->' : line.includes('=>') ? '=>' : '—';
+            const [left, right] = line.split(sep).map(s => s.trim());
+            if (left) currentRows.push(left);
+            if (right) currentCols.push(right);
+            continue;
           }
 
+          finalizeCurrentQuestion();
+
           const parsedNum = parseInt(qMatch[1], 10);
-          const qText = qMatch[2].trim();
+          let qText = qMatch[2].trim();
+          let inlinePoints: number | undefined;
+          const ptsInlineMatch = qText.match(/[\[\(](?:poin|skor|bobot)\s*[:=]?\s*(\d+)[\]\)]/i);
+          if (ptsInlineMatch) {
+            inlinePoints = parseInt(ptsInlineMatch[1], 10);
+          }
+
           currentQ = {
             number: !isNaN(parsedNum) ? parsedNum : questions.length + 1,
             question_text: qText,
-            points: sectionType === 'essay' ? 0 : 2,
+            points: inlinePoints ?? (sectionType === 'essay' ? 5 : sectionType === 'matching' ? 3 : 2),
           };
-          if (sectionType === 'essay') currentQ.type = 'essay';
+          if (sectionType) {
+            currentQ.type = sectionType;
+          }
           currentOptions = [];
+          currentRows = [];
+          currentCols = [];
+          continue;
+        }
+
+        // Match matching rows / columns lines: "Baris: ..." or "Kolom: ..."
+        if (/^(baris|premis|pernyataan)\s*:/i.test(line) && currentQ) {
+          const raw = line.replace(/^(baris|premis|pernyataan)\s*:\s*/i, '').trim();
+          const items = raw.split(/\s*\|\s*|\s*;\s*/).map(s => s.trim()).filter(Boolean);
+          currentRows.push(...items);
+          currentQ.type = 'matching';
+          continue;
+        }
+        if (/^(kolom|pasangan|pilihan\s+pasangan)\s*:/i.test(line) && currentQ) {
+          const raw = line.replace(/^(kolom|pasangan|pilihan\s+pasangan)\s*:\s*/i, '').trim();
+          const items = raw.split(/\s*\|\s*|\s*;\s*/).map(s => s.trim()).filter(Boolean);
+          currentCols.push(...items);
+          currentQ.type = 'matching';
           continue;
         }
 
         // Match option like A., B., C., D., E.
         const optMatch = line.match(/^([A-Ea-e][\.\)]\s*)/);
         if (optMatch && currentQ) {
-          currentOptions.push(line);
+          if (currentQ.type === 'matching' || sectionType === 'matching') {
+            currentCols.push(line);
+          } else {
+            currentOptions.push(line);
+          }
           continue;
         }
 
         // Match kunci
         if (/^(kunci|jawaban)\s*:/i.test(line) && currentQ) {
-          const ans = line.replace(/^(kunci|jawaban)\s*:\s*/i, '').trim().toUpperCase();
-          currentQ.correct_answer = ans;
+          const ans = line.replace(/^(kunci|jawaban)\s*:\s*/i, '').trim();
+          currentQ.correct_answer =
+            currentQ.type === 'short_answer' || currentQ.type === 'matching'
+              ? ans
+              : ans.toUpperCase();
           continue;
         }
 
         // Match poin
-        if (/^poin\s*:/i.test(line) && currentQ) {
-          const p = parseInt(line.replace(/^poin\s*:\s*/i, '').trim(), 10);
+        if (/^(poin|skor|bobot)\s*:/i.test(line) && currentQ) {
+          const p = parseInt(line.replace(/^(poin|skor|bobot)\s*:\s*/i, '').trim(), 10);
           if (!isNaN(p)) currentQ.points = p;
           continue;
         }
 
         // Match jenis
-        if (/^jenis\s*:/i.test(line) && currentQ) {
-          const j = line.replace(/^jenis\s*:\s*/i, '').trim().toLowerCase();
-          if (j.includes('uraian') || j.includes('essay')) {
-            currentQ.type = 'essay';
-          } else if (j.includes('isian') || j.includes('singkat')) {
-            currentQ.type = 'short_answer';
-          }
+        if (/^(jenis|tipe)\s*:/i.test(line) && currentQ) {
+          const j = line.replace(/^(jenis|tipe)\s*:\s*/i, '').trim().toLowerCase();
+          currentQ.type = normalizeQuestionType(j, currentQ);
+          continue;
+        }
+
+        // Match arrow pairs inside matching question
+        if ((currentQ?.type === 'matching' || sectionType === 'matching') && currentQ && (line.includes('->') || line.includes('=>'))) {
+          const sep = line.includes('->') ? '->' : '=>';
+          const [left, right] = line.split(sep).map(s => s.trim());
+          if (left) currentRows.push(left);
+          if (right) currentCols.push(right);
           continue;
         }
 
@@ -372,18 +462,7 @@ export default function App() {
         }
       }
 
-      if (currentQ && currentQ.question_text) {
-        if (currentOptions.length > 0) {
-          currentQ.options = [...currentOptions];
-          currentQ.type = 'multiple_choice';
-        } else if (!currentQ.type) {
-          currentQ.type = sectionType === 'essay' ? 'essay' : 'short_answer';
-        }
-        if (!currentQ.correct_answer && currentQ.number && answerKeyMap[currentQ.number]) {
-          currentQ.correct_answer = answerKeyMap[currentQ.number];
-        }
-        questions.push(currentQ as QuestionItem);
-      }
+      finalizeCurrentQuestion();
 
       if (questions.length === 0) {
         questions.push({
@@ -572,6 +651,15 @@ export default function App() {
         throw new Error(data.error || `Gagal memproses paket soal (HTTP ${res.status}).`);
       }
 
+      const normalizedQuestions: QuestionItem[] = Array.isArray(data.questions)
+        ? data.questions.map((q: any, idx: number) => ({
+            ...q,
+            number: q.number || idx + 1,
+            type: normalizeQuestionType(q.type, q),
+            points: typeof q.points === 'number' ? q.points : (data.default_points || 2),
+          }))
+        : [];
+
       setQuizData({
         title: data.title || 'Kuis Google Form',
         description: data.description || '',
@@ -579,7 +667,7 @@ export default function App() {
         limit_one_response: data.limit_one_response !== undefined ? Boolean(data.limit_one_response) : true,
         show_score: data.show_score !== undefined ? Boolean(data.show_score) : true,
         default_points: data.default_points || 2,
-        questions: Array.isArray(data.questions) ? data.questions : [],
+        questions: normalizedQuestions,
         ambiguous_questions: Array.isArray(data.ambiguous_questions) ? data.ambiguous_questions : [],
       });
 
@@ -717,43 +805,84 @@ function buatKuis() {
 
     questions.forEach((q, idx) => {
       const qNum = q.number || idx + 1;
+      const varName = `qItem${idx + 1}`;
       const qTitleExpr = esc(q.question_text);
-      const points = q.points || 2;
+      const points = typeof q.points === 'number' ? q.points : 2;
 
-      code += `\n  // Soal Nomor ${qNum}\n`;
+      code += `\n  // Soal Nomor ${qNum} (${q.type})\n`;
 
       if (q.type === 'multiple_choice' || q.type === 'true_false') {
-        code += `  var q${qNum} = form.addMultipleChoiceItem();\n`;
-        code += `  q${qNum}.setTitle(${qTitleExpr});\n`;
-        code += `  q${qNum}.setRequired(true);\n`;
+        code += `  var ${varName} = form.addMultipleChoiceItem();\n`;
+        code += `  ${varName}.setTitle(${qTitleExpr});\n`;
+        code += `  ${varName}.setRequired(true);\n`;
         
         const choices = q.options && q.options.length > 0 
           ? q.options 
-          : ['A. Pilihan A', 'B. Pilihan B', 'C. Pilihan C', 'D. Pilihan D'];
+          : q.type === 'true_false'
+            ? ['A. Benar', 'B. Salah']
+            : ['A. Pilihan A', 'B. Pilihan B', 'C. Pilihan C', 'D. Pilihan D'];
         
-        code += `  var choices${qNum} = [\n`;
+        code += `  var choices${idx + 1} = [\n`;
         choices.forEach((opt, oIdx) => {
           const isCorrect = q.correct_answer && (
             opt.trim().toUpperCase().startsWith(q.correct_answer.toUpperCase() + '.') ||
             opt.trim().toUpperCase().startsWith(q.correct_answer.toUpperCase() + ')') ||
             opt.trim().toUpperCase() === q.correct_answer.toUpperCase()
           );
-          code += `    q${qNum}.createChoice(${esc(opt)}${isCorrect ? ', true' : ''})${oIdx < choices.length - 1 ? ',' : ''}\n`;
+          code += `    ${varName}.createChoice(${esc(opt)}${isCorrect ? ', true' : ''})${oIdx < choices.length - 1 ? ',' : ''}\n`;
         });
         code += `  ];\n`;
-        code += `  q${qNum}.setChoices(choices${qNum});\n`;
-        code += `  q${qNum}.setPoints(${points});\n`;
+        code += `  ${varName}.setChoices(choices${idx + 1});\n`;
+        code += `  ${varName}.setPoints(${points});\n`;
 
       } else if (q.type === 'short_answer') {
-        code += `  var q${qNum} = form.addTextItem();\n`;
-        code += `  q${qNum}.setTitle(${qTitleExpr});\n`;
-        code += `  q${qNum}.setRequired(true);\n`;
-        code += `  q${qNum}.setPoints(${points});\n`;
+        code += `  var ${varName} = form.addTextItem();\n`;
+        code += `  ${varName}.setTitle(${qTitleExpr});\n`;
+        if (q.correct_answer) {
+          code += `  ${varName}.setHelpText(${esc('Kunci jawaban referensi: ' + q.correct_answer)});\n`;
+        }
+        code += `  ${varName}.setRequired(true);\n`;
+        code += `  ${varName}.setPoints(${points});\n`;
+
+      } else if (q.type === 'matching') {
+        code += `  var ${varName} = form.addGridItem();\n`;
+        code += `  ${varName}.setTitle(${qTitleExpr});\n`;
+        code += `  ${varName}.setHelpText(${esc(
+          'Pasangkan setiap pernyataan baris dengan pilihan kolom yang tepat' +
+          (points > 0 ? ' (Bobot: ' + points + ' poin)' : '') +
+          (q.correct_answer ? ' | Kunci: ' + q.correct_answer : '')
+        )});\n`;
+        code += `  ${varName}.setRequired(true);\n`;
+
+        const rawRows = q.matching_rows && q.matching_rows.length > 0
+          ? q.matching_rows
+          : ['1. Pernyataan 1', '2. Pernyataan 2'];
+        const rawCols = q.matching_columns && q.matching_columns.length > 0
+          ? q.matching_columns
+          : ['A. Pasangan A', 'B. Pasangan B'];
+
+        const rows = Array.from(new Set(rawRows.map(r => r.trim()).filter(Boolean)));
+        const cols = Array.from(new Set(rawCols.map(c => c.trim()).filter(Boolean)));
+
+        code += `  ${varName}.setRows([\n`;
+        rows.forEach((r, rIdx) => {
+          code += `    ${esc(r)}${rIdx < rows.length - 1 ? ',' : ''}\n`;
+        });
+        code += `  ]);\n`;
+
+        code += `  ${varName}.setColumns([\n`;
+        cols.forEach((c, cIdx) => {
+          code += `    ${esc(c)}${cIdx < cols.length - 1 ? ',' : ''}\n`;
+        });
+        code += `  ]);\n`;
 
       } else if (q.type === 'essay') {
-        code += `  var q${qNum} = form.addParagraphTextItem();\n`;
-        code += `  q${qNum}.setTitle(${qTitleExpr});\n`;
-        code += `  q${qNum}.setRequired(true);\n`;
+        code += `  var ${varName} = form.addParagraphTextItem();\n`;
+        code += `  ${varName}.setTitle(${qTitleExpr});\n`;
+        code += `  ${varName}.setRequired(true);\n`;
+        if (points > 0) {
+          code += `  ${varName}.setPoints(${points});\n`;
+        }
       }
     });
 
@@ -772,10 +901,49 @@ function buatKuis() {
   // Statistics
   const mcCount = quizData.questions.filter(q => q.type === 'multiple_choice' || q.type === 'true_false').length;
   const shortCount = quizData.questions.filter(q => q.type === 'short_answer').length;
+  const matchingCount = quizData.questions.filter(q => q.type === 'matching').length;
   const essayCount = quizData.questions.filter(q => q.type === 'essay').length;
   const imageNotesList = quizData.questions
     .map((q, idx) => ({ num: q.number || idx + 1, text: q.question_text }))
     .filter(item => item.text.includes('[GAMBAR/TABEL') || item.text.includes('gambar') || item.text.includes('tabel'));
+
+  const filteredQuestions = quizData.questions
+    .map((q, idx) => ({ q, idx }))
+    .filter(({ q }) => {
+      if (typeFilter === 'all') return true;
+      if (typeFilter === 'multiple_choice') return q.type === 'multiple_choice' || q.type === 'true_false';
+      return q.type === typeFilter;
+    });
+
+  const handleAddQuestion = (type: QuestionItem['type']) => {
+    const nextNum = quizData.questions.length + 1;
+    const newQ: QuestionItem = {
+      number: nextNum,
+      type,
+      question_text:
+        type === 'matching'
+          ? 'Jodohkan pernyataan di kolom kiri dengan pasangan yang tepat di kolom kanan!'
+          : type === 'short_answer'
+            ? 'Pertanyaan isian singkat baru...'
+            : type === 'essay'
+              ? 'Pertanyaan uraian / esai baru...'
+              : 'Pertanyaan pilihan ganda baru...',
+      points: type === 'essay' ? 5 : type === 'matching' ? 3 : 2,
+      ...(type === 'multiple_choice'
+        ? { options: ['A. Pilihan A', 'B. Pilihan B', 'C. Pilihan C', 'D. Pilihan D'], correct_answer: 'A' }
+        : type === 'true_false'
+          ? { options: ['A. Benar', 'B. Salah'], correct_answer: 'A' }
+          : type === 'matching'
+            ? {
+                matching_rows: ['1. Pernyataan 1', '2. Pernyataan 2'],
+                matching_columns: ['A. Pasangan A', 'B. Pasangan B'],
+                correct_answer: '1-A, 2-B',
+              }
+            : { correct_answer: '' }),
+    };
+    setQuizData({ ...quizData, questions: [...quizData.questions, newQ] });
+    setTypeFilter('all');
+  };
 
   const handleCopyCode = () => {
     navigator.clipboard.writeText(appsScriptCode);
@@ -1043,20 +1211,104 @@ function buatKuis() {
                 </div>
               </div>
 
+              {/* Filter Tipe Kuis & Tambah Soal */}
+              <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-lg backdrop-blur space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-indigo-400" />
+                    Tipe Kuis Terpetakan:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      onClick={() => handleAddQuestion('multiple_choice')}
+                      className="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 transition-all"
+                    >
+                      <Plus className="w-3 h-3" /> PG
+                    </button>
+                    <button
+                      onClick={() => handleAddQuestion('short_answer')}
+                      className="text-[11px] px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/30 flex items-center gap-1 transition-all"
+                    >
+                      <Plus className="w-3 h-3" /> Isian Singkat
+                    </button>
+                    <button
+                      onClick={() => handleAddQuestion('matching')}
+                      className="text-[11px] px-2.5 py-1 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 text-violet-300 border border-violet-500/30 flex items-center gap-1 transition-all"
+                    >
+                      <Plus className="w-3 h-3" /> Menjodohkan
+                    </button>
+                    <button
+                      onClick={() => handleAddQuestion('essay')}
+                      className="text-[11px] px-2.5 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 flex items-center gap-1 transition-all"
+                    >
+                      <Plus className="w-3 h-3" /> Isian & Esai
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'all', label: `Semua (${quizData.questions.length})` },
+                    { id: 'multiple_choice', label: `Pilihan Ganda (${mcCount})` },
+                    { id: 'short_answer', label: `Isian Singkat (${shortCount})` },
+                    { id: 'matching', label: `Menjodohkan (${matchingCount})` },
+                    { id: 'essay', label: `Isian & Esai (${essayCount})` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      onClick={() => setTypeFilter(tab.id as any)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                        typeFilter === tab.id
+                          ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                          : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-slate-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Question list */}
               <div className="space-y-3">
-                {quizData.questions.map((q, idx) => {
+                {filteredQuestions.map(({ q, idx }) => {
                   const qNum = q.number || idx + 1;
                   return (
                     <div key={idx} className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 shadow-lg backdrop-blur space-y-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <span className="w-6 h-6 rounded-lg bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center text-xs font-bold">
                             {qNum}
                           </span>
-                          <span className="text-xs uppercase font-semibold text-slate-400 px-2 py-0.5 bg-slate-950 rounded border border-slate-800">
-                            {q.type === 'multiple_choice' ? 'Pilihan Ganda' : q.type === 'true_false' ? 'Benar / Salah' : q.type === 'short_answer' ? 'Isian Singkat' : 'Uraian / Esai'}
-                          </span>
+                          <select
+                            value={q.type}
+                            onChange={(e) => {
+                              const newType = e.target.value as QuestionItem['type'];
+                              const newQs = [...quizData.questions];
+                              const updated: QuestionItem = { ...newQs[idx], type: newType };
+                              if (newType === 'multiple_choice' && (!updated.options || updated.options.length === 0)) {
+                                updated.options = ['A. Pilihan A', 'B. Pilihan B', 'C. Pilihan C', 'D. Pilihan D'];
+                              } else if (newType === 'true_false') {
+                                updated.options = ['A. Benar', 'B. Salah'];
+                              } else if (newType === 'matching') {
+                                if (!updated.matching_rows || updated.matching_rows.length === 0) {
+                                  updated.matching_rows = ['1. Pernyataan 1', '2. Pernyataan 2'];
+                                }
+                                if (!updated.matching_columns || updated.matching_columns.length === 0) {
+                                  updated.matching_columns = ['A. Pasangan A', 'B. Pasangan B'];
+                                }
+                              }
+                              newQs[idx] = updated;
+                              setQuizData({ ...quizData, questions: newQs });
+                            }}
+                            className="text-xs font-semibold text-slate-200 px-2.5 py-1 bg-slate-950 rounded-lg border border-slate-700 focus:outline-none focus:border-indigo-500"
+                          >
+                            <option value="multiple_choice">Pilihan Ganda</option>
+                            <option value="short_answer">Isian Singkat</option>
+                            <option value="matching">Menjodohkan</option>
+                            <option value="essay">Isian & Esai / Uraian</option>
+                            <option value="true_false">Benar / Salah</option>
+                          </select>
                         </div>
                         <div className="flex items-center gap-3">
                           <div className="flex items-center gap-1.5 text-xs text-slate-400">
@@ -1095,10 +1347,11 @@ function buatKuis() {
                         className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
                       />
 
-                      {/* Options if multiple choice */}
-                      {q.options && q.options.length > 0 && (
+                      {/* Options if multiple choice / true_false */}
+                      {(q.type === 'multiple_choice' || q.type === 'true_false') && q.options && q.options.length > 0 && (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
                           {q.options.map((opt, oIdx) => {
+                            const letter = String.fromCharCode(65 + oIdx);
                             const isCorrect = q.correct_answer && (
                               opt.trim().toUpperCase().startsWith(q.correct_answer.toUpperCase() + '.') ||
                               opt.trim().toUpperCase().startsWith(q.correct_answer.toUpperCase() + ')') ||
@@ -1106,9 +1359,18 @@ function buatKuis() {
                             );
                             return (
                               <div key={oIdx} className={`flex items-center gap-2 p-2 rounded-xl border text-xs ${isCorrect ? 'bg-emerald-950/20 border-emerald-500/40 text-emerald-300' : 'bg-slate-950/40 border-slate-800/60 text-slate-300'}`}>
-                                <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ${isCorrect ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}`}>
-                                  {String.fromCharCode(65 + oIdx)}
-                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newQs = [...quizData.questions];
+                                    newQs[idx].correct_answer = letter;
+                                    setQuizData({ ...quizData, questions: newQs });
+                                  }}
+                                  title="Jadikan kunci jawaban"
+                                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 transition-colors ${isCorrect ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400 hover:bg-indigo-600 hover:text-white'}`}
+                                >
+                                  {letter}
+                                </button>
                                 <input
                                   type="text"
                                   value={opt}
@@ -1130,8 +1392,122 @@ function buatKuis() {
                         </div>
                       )}
 
-                      {/* Correct answer indicator */}
-                      {q.correct_answer && (
+                      {/* Matching rows and columns editor */}
+                      {q.type === 'matching' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-950/50 border border-violet-500/20 rounded-xl p-3">
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] font-semibold text-violet-300">Baris (Pernyataan Kiri)</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const newQs = [...quizData.questions];
+                                  const cur = newQs[idx].matching_rows || [];
+                                  newQs[idx].matching_rows = [...cur, `${cur.length + 1}. Pernyataan ${cur.length + 1}`];
+                                  setQuizData({ ...quizData, questions: newQs });
+                                }}
+                                className="text-[10px] text-violet-400 hover:text-violet-300 flex items-center gap-0.5"
+                              >
+                                <Plus className="w-3 h-3" /> Baris
+                              </button>
+                            </div>
+                            {(q.matching_rows || []).map((row, rIdx) => (
+                              <div key={rIdx} className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={row}
+                                  onChange={(e) => {
+                                    const newQs = [...quizData.questions];
+                                    const arr = [...(newQs[idx].matching_rows || [])];
+                                    arr[rIdx] = e.target.value;
+                                    newQs[idx].matching_rows = arr;
+                                    setQuizData({ ...quizData, questions: newQs });
+                                  }}
+                                  className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newQs = [...quizData.questions];
+                                    newQs[idx].matching_rows = (newQs[idx].matching_rows || []).filter((_, i) => i !== rIdx);
+                                    setQuizData({ ...quizData, questions: newQs });
+                                  }}
+                                  className="text-slate-500 hover:text-rose-400"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] font-semibold text-indigo-300">Kolom (Pilihan Pasangan)</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const newQs = [...quizData.questions];
+                                  const cur = newQs[idx].matching_columns || [];
+                                  const letter = String.fromCharCode(65 + cur.length);
+                                  newQs[idx].matching_columns = [...cur, `${letter}. Pasangan ${letter}`];
+                                  setQuizData({ ...quizData, questions: newQs });
+                                }}
+                                className="text-[10px] text-indigo-400 hover:text-indigo-300 flex items-center gap-0.5"
+                              >
+                                <Plus className="w-3 h-3" /> Kolom
+                              </button>
+                            </div>
+                            {(q.matching_columns || []).map((col, cIdx) => (
+                              <div key={cIdx} className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={col}
+                                  onChange={(e) => {
+                                    const newQs = [...quizData.questions];
+                                    const arr = [...(newQs[idx].matching_columns || [])];
+                                    arr[cIdx] = e.target.value;
+                                    newQs[idx].matching_columns = arr;
+                                    setQuizData({ ...quizData, questions: newQs });
+                                  }}
+                                  className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newQs = [...quizData.questions];
+                                    newQs[idx].matching_columns = (newQs[idx].matching_columns || []).filter((_, i) => i !== cIdx);
+                                    setQuizData({ ...quizData, questions: newQs });
+                                  }}
+                                  className="text-slate-500 hover:text-rose-400"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Editable answer key for short_answer or matching */}
+                      {(q.type === 'short_answer' || q.type === 'matching') && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <label className="text-[11px] text-emerald-400 font-medium shrink-0">Kunci Referensi:</label>
+                          <input
+                            type="text"
+                            value={q.correct_answer || ''}
+                            placeholder={q.type === 'matching' ? 'Contoh: 1-B, 2-C, 3-A' : 'Contoh: 10'}
+                            onChange={(e) => {
+                              const newQs = [...quizData.questions];
+                              newQs[idx].correct_answer = e.target.value;
+                              setQuizData({ ...quizData, questions: newQs });
+                            }}
+                            className="w-full bg-slate-950 border border-emerald-500/30 rounded-lg px-2.5 py-1 text-xs text-emerald-300 focus:outline-none focus:border-emerald-400"
+                          />
+                        </div>
+                      )}
+
+                      {/* Correct answer indicator for MC */}
+                      {(q.type === 'multiple_choice' || q.type === 'true_false') && q.correct_answer && (
                         <div className="text-[11px] text-emerald-400 font-medium flex items-center gap-1.5 pt-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>Kunci Jawaban: {q.correct_answer}</span>
@@ -1182,22 +1558,38 @@ function buatKuis() {
                 <div className="space-y-4">
                   {quizData.questions.map((q, idx) => {
                     const qNum = q.number || idx + 1;
+                    const typeBadge =
+                      q.type === 'multiple_choice'
+                        ? 'Pilihan Ganda'
+                        : q.type === 'true_false'
+                          ? 'Benar / Salah'
+                          : q.type === 'short_answer'
+                            ? 'Isian Singkat'
+                            : q.type === 'matching'
+                              ? 'Menjodohkan'
+                              : 'Esai / Uraian';
+
                     return (
                       <div key={idx} className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4 space-y-3">
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-xs font-semibold text-slate-300 whitespace-pre-wrap">
                             {qNum}. {q.question_text}
                           </span>
-                          <span className="text-[10px] bg-slate-900 text-slate-400 px-2 py-0.5 rounded shrink-0 border border-slate-800">
-                            {q.points} Poin
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[10px] bg-indigo-500/10 text-indigo-300 px-2 py-0.5 rounded border border-indigo-500/20">
+                              {typeBadge}
+                            </span>
+                            <span className="text-[10px] bg-slate-900 text-slate-400 px-2 py-0.5 rounded border border-slate-800">
+                              {q.points} Poin
+                            </span>
+                          </div>
                         </div>
 
-                        {q.options && q.options.length > 0 && (
+                        {(q.type === 'multiple_choice' || q.type === 'true_false') && q.options && q.options.length > 0 && (
                           <div className="space-y-2 pl-2">
                             {q.options.map((opt, oIdx) => (
                               <label key={oIdx} className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                                <input type="radio" name={`preview-q-${qNum}`} className="text-indigo-600 focus:ring-indigo-500 bg-slate-900 border-slate-700" />
+                                <input type="radio" name={`preview-q-${qNum}-${idx}`} className="text-indigo-600 focus:ring-indigo-500 bg-slate-900 border-slate-700" />
                                 <span>{opt}</span>
                               </label>
                             ))}
@@ -1206,6 +1598,39 @@ function buatKuis() {
 
                         {q.type === 'short_answer' && (
                           <input type="text" disabled placeholder="Jawaban singkat..." className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-slate-500" />
+                        )}
+
+                        {q.type === 'matching' && (
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-xs border-collapse">
+                              <thead>
+                                <tr className="border-b border-slate-800">
+                                  <th className="text-left py-2 pr-3 text-slate-400 font-medium">Pernyataan</th>
+                                  {(q.matching_columns && q.matching_columns.length > 0 ? q.matching_columns : ['A. Pasangan A', 'B. Pasangan B']).map((col, cIdx) => (
+                                    <th key={cIdx} className="py-2 px-2 text-center text-slate-300 font-medium">
+                                      {col}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(q.matching_rows && q.matching_rows.length > 0 ? q.matching_rows : ['1. Pernyataan 1', '2. Pernyataan 2']).map((row, rIdx) => (
+                                  <tr key={rIdx} className="border-b border-slate-900/80">
+                                    <td className="py-2 pr-3 text-slate-300">{row}</td>
+                                    {(q.matching_columns && q.matching_columns.length > 0 ? q.matching_columns : ['A. Pasangan A', 'B. Pasangan B']).map((_, cIdx) => (
+                                      <td key={cIdx} className="py-2 px-2 text-center">
+                                        <input
+                                          type="radio"
+                                          name={`preview-grid-${idx}-${rIdx}`}
+                                          className="text-indigo-600 focus:ring-indigo-500 bg-slate-900 border-slate-700"
+                                        />
+                                      </td>
+                                    ))}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
                         )}
 
                         {q.type === 'essay' && (
@@ -1224,7 +1649,7 @@ function buatKuis() {
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
               
               {/* Summary stats card */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-center">
                   <span className="text-[10px] text-slate-400 block mb-1">Total Soal</span>
                   <span className="text-lg font-bold text-indigo-400">{quizData.questions.length}</span>
@@ -1234,12 +1659,16 @@ function buatKuis() {
                   <span className="text-lg font-bold text-emerald-400">{mcCount}</span>
                 </div>
                 <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-center">
-                  <span className="text-[10px] text-slate-400 block mb-1">Isian & Esai</span>
-                  <span className="text-lg font-bold text-amber-400">{shortCount + essayCount}</span>
+                  <span className="text-[10px] text-slate-400 block mb-1">Isian Singkat</span>
+                  <span className="text-lg font-bold text-sky-400">{shortCount}</span>
                 </div>
                 <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-center">
-                  <span className="text-[10px] text-slate-400 block mb-1">Mode Kuis</span>
-                  <span className="text-sm font-semibold text-violet-400 mt-1 block">Aktif (Auto Score)</span>
+                  <span className="text-[10px] text-slate-400 block mb-1">Menjodohkan</span>
+                  <span className="text-lg font-bold text-violet-400">{matchingCount}</span>
+                </div>
+                <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-center col-span-2 sm:col-span-1">
+                  <span className="text-[10px] text-slate-400 block mb-1">Isian & Esai</span>
+                  <span className="text-lg font-bold text-amber-400">{essayCount}</span>
                 </div>
               </div>
 
