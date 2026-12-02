@@ -294,9 +294,12 @@ async function startServer() {
 
   app.post('/api/generate-quiz', async (req, res) => {
     try {
-      const { documentText, fileName, quizMode = 'auto', questionCount = 5, allowedTypes } = req.body ?? {};
+      const { documentText, pdfBase64, fileName, quizMode = 'auto', questionCount = 5, allowedTypes } = req.body ?? {};
 
-      if (typeof documentText !== 'string' || !documentText.trim()) {
+      const hasPdf = typeof pdfBase64 === 'string' && pdfBase64.trim().length > 0;
+      const hasText = typeof documentText === 'string' && documentText.trim().length > 0;
+
+      if (!hasPdf && !hasText) {
         return res.status(400).json({ error: 'Konten dokumen kosong, tidak dapat dijadikan kuis.' });
       }
 
@@ -323,9 +326,9 @@ async function startServer() {
             ? `MODE BUAT SOAL: Dokumen ini adalah bahan/materi ajar. Buatlah ${Math.min(20, Math.max(2, Number(questionCount) || 5))} soal kuis berkualitas dari materi tersebut (mencakup variasi tipe soal yang diminta: ${Array.isArray(allowedTypes) && allowedTypes.length > 0 ? allowedTypes.join(', ') : 'multiple_choice, short_answer, matching, essay'}). Sertakan kunci jawaban dan poin.`
             : `MODE DETEKSI CERDAS: Periksa apakah dokumen berisi soal ujian/latihan yang sudah ada. Jika SUDAH berisi butir soal, ekstrak seluruh soal tersebut secara utuh ("sourceMode": "extracted"). Jika dokumen hanya berisi materi/catatan tanpa butir soal, buatlah ${Math.min(15, Math.max(3, Number(questionCount) || 5))} butir soal kuis yang relevan dan akurat dari materi tersebut ("sourceMode": "generated") dengan variasi tipe: multiple_choice, short_answer, matching, dan essay.`;
 
-      const prompt = `
-Anda adalah mesin pembuat kuis Google Form ("Word Math Reader -> Kuis") yang ahli membaca dokumen matematika, sains, dan soal ujian.
-Nama file sumber: ${typeof fileName === 'string' ? fileName.slice(0, 120) : 'Dokumen.docx'}
+      const promptHeader = `
+Anda adalah mesin pembuat kuis Google Form ("Word Math Reader -> Kuis") yang ahli membaca dokumen matematika, sains, dan soal ujian (DOCX, DOC, maupun PDF).
+Nama file sumber: ${typeof fileName === 'string' ? fileName.slice(0, 120) : 'Dokumen'}
 
 ${modeInstruction}
 
@@ -337,18 +340,40 @@ ATURAN PEMETAAN MODEL TES & FORMAT:
    - "essay": Esai / Uraian (pertanyaan uraian panjang)
    - "true_false": Benar / Salah (opsi ["Benar", "Salah"])
 2. DILARANG memakai sintaks LaTeX (tanpa $, $$, \\frac, \\sqrt, \\sum, \\(, \\[) karena Google Form tidak merender LaTeX. Gunakan teks biasa dan simbol Unicode rapi: x², x₁, √(a² + b²), ½, ¾, ±, ×, ÷, ≠, ≈, ≤, ≥, ∞, π, θ, α, β, Δ, Σ, ∫, →, °, H₂O.
-3. Jika ada penanda gambar seperti [[GAMBAR_FILE:img-1]] di teks dokumen dan gambar itu relevan dengan suatu soal, isi field "image_ref" dengan ID tersebut (mis. "img-1") lalu HAPUS tag [[GAMBAR_FILE:...]] dari teks soal.
+3. ATURAN GAMBAR UTAMA (BUKAN SCREENSHOT HALAMAN PENUH):
+   - Jika pada teks dokumen Word (.docx/.doc) atau PDF terdapat penanda gambar tertanam [[GAMBAR_FILE:img-1]] yang merupakan gambar utama/ilustrasi soal tersebut, isi "image_ref" dengan ID tersebut (mis. "img-1") lalu HAPUS tag [[GAMBAR_FILE:...]] dari teks soal.
+   - Jika membaca dokumen PDF secara visual dan soal memiliki gambar utama (diagram, grafik, bangun geometri, rangkaian, foto, ilustrasi), JANGAN mengambil satu halaman penuh! Isi:
+     * "image_note": deskripsi singkat gambar utama tersebut.
+     * "image_page": nomor halaman PDF (mulai dari 1).
+     * "image_box": koordinat kotak pembatas ketat [ymin, xmin, ymax, xmax] dalam skala 0 sampai 1000 yang melingkupi HANYA gambar/diagram utamanya saja (tanpa teks soal maupun margin halaman).
 4. Tetapkan poin ("points") sesuai bobot di dokumen, atau nilai wajar (mis. 10 untuk pilihan ganda/isian/menjodohkan, 20 untuk esai).
 5. Gunakan Bahasa Indonesia yang jelas dan rapi.
-
-ISI DOKUMEN WORD:
----
-${documentText.slice(0, 45000)}
----
 `;
 
+      let contents: unknown;
+      if (hasPdf) {
+        const cleanBase64 = pdfBase64.includes(',') ? pdfBase64.split(',')[1] : pdfBase64;
+        contents = {
+          parts: [
+            {
+              inlineData: {
+                data: cleanBase64,
+                mimeType: 'application/pdf',
+              },
+            },
+            {
+              text: hasText
+                ? `${promptHeader}\nPETUNJUK TAMBAHAN & PENANDA HALAMAN:\n${String(documentText).slice(0, 12000)}`
+                : promptHeader,
+            },
+          ],
+        };
+      } else {
+        contents = `${promptHeader}\nISI DOKUMEN:\n---\n${String(documentText).slice(0, 45000)}\n---`;
+      }
+
       const response = await callGeminiWithFallback(ai, {
-        contents: prompt,
+        contents,
         jsonSchema: {
           type: Type.OBJECT,
           properties: {
@@ -381,6 +406,11 @@ ${documentText.slice(0, 45000)}
                   points: { type: Type.INTEGER },
                   image_ref: { type: Type.STRING },
                   image_note: { type: Type.STRING },
+                  image_page: { type: Type.INTEGER },
+                  image_box: {
+                    type: Type.ARRAY,
+                    items: { type: Type.INTEGER },
+                  },
                 },
                 required: ['number', 'type', 'question_text', 'points'],
               },
@@ -418,6 +448,11 @@ ${documentText.slice(0, 45000)}
             points: typeof q.points === 'number' ? q.points : 10,
             image_ref: typeof q.image_ref === 'string' && q.image_ref ? q.image_ref : undefined,
             image_note: typeof q.image_note === 'string' && q.image_note ? q.image_note : undefined,
+            image_page: typeof q.image_page === 'number' ? q.image_page : undefined,
+            image_box:
+              Array.isArray(q.image_box) && q.image_box.length === 4
+                ? q.image_box.map((n) => Number(n))
+                : undefined,
           }))
         : [];
 

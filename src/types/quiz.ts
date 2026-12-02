@@ -17,6 +17,8 @@ export interface QuizQuestion {
   points: number;
   image_ref?: string;
   image_note?: string;
+  image_page?: number;
+  image_box?: number[];
 }
 
 export interface QuizSettings {

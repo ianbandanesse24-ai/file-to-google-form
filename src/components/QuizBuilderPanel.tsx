@@ -11,16 +11,18 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { ParsedDocument } from '../types/document';
+import { ImageRun, ParsedDocument } from '../types/document';
 import { GeneratedQuiz, QuizQuestion, QuizQuestionType } from '../types/quiz';
 import {
   collectImagesFromDocument,
   generateAppsScriptCode,
   serializeDocumentForQuiz,
 } from '../lib/appsScriptGenerator';
+import { cropPdfRegionToPng } from '../lib/pdfParser';
 
 interface QuizBuilderPanelProps {
   doc: ParsedDocument;
+  pdfBase64?: string | null;
   quiz: GeneratedQuiz | null;
   onQuizChange: (quiz: GeneratedQuiz | null) => void;
   autoTriggerCount: number;
@@ -37,6 +39,7 @@ const QUESTION_TYPE_LABELS: Record<QuizQuestionType, string> = {
 
 export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   doc,
+  pdfBase64,
   quiz,
   onQuizChange,
   autoTriggerCount,
@@ -54,13 +57,22 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [includeImages, setIncludeImages] = useState(true);
   const [copiedScript, setCopiedScript] = useState(false);
+  const [croppedImages, setCroppedImages] = useState<Record<string, ImageRun>>({});
 
   const docImages = useMemo(() => collectImagesFromDocument(doc), [doc]);
 
+  const allImages = useMemo(() => {
+    const merged = new Map<string, ImageRun>(docImages);
+    for (const [k, v] of Object.entries(croppedImages)) {
+      merged.set(k, v);
+    }
+    return merged;
+  }, [docImages, croppedImages]);
+
   const scriptCode = useMemo(() => {
     if (!quiz) return '';
-    return generateAppsScriptCode(quiz, docImages, { includeImages });
-  }, [quiz, docImages, includeImages]);
+    return generateAppsScriptCode(quiz, allImages, { includeImages });
+  }, [quiz, allImages, includeImages]);
 
   const totalPoints = useMemo(() => {
     if (!quiz) return 0;
@@ -72,8 +84,8 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
     setError(null);
     try {
       const { text } = serializeDocumentForQuiz(doc);
-      if (!text.trim()) {
-        throw new Error('Dokumen tidak memiliki teks yang cukup untuk dijadikan soal kuis.');
+      if (!text.trim() && !pdfBase64) {
+        throw new Error('Dokumen tidak memiliki teks atau konten yang cukup untuk dijadikan soal kuis.');
       }
 
       const res = await fetch('/api/generate-quiz', {
@@ -81,6 +93,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           documentText: text,
+          pdfBase64: pdfBase64 || undefined,
           fileName: doc.fileName,
           quizMode,
           questionCount,
@@ -88,11 +101,42 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
         }),
       });
 
-      const data = await res.json();
+      const data = (await res.json()) as GeneratedQuiz & { error?: string };
       if (!res.ok) {
         throw new Error(data?.error || 'Gagal mengonversi dokumen menjadi kuis.');
       }
-      onQuizChange(data as GeneratedQuiz);
+
+      const nextCropped: Record<string, ImageRun> = {};
+      if (pdfBase64 && Array.isArray(data.questions)) {
+        for (const q of data.questions) {
+          const hasEmbeddedRef = q.image_ref && docImages.has(q.image_ref);
+          if (!hasEmbeddedRef && q.image_page && Array.isArray(q.image_box) && q.image_box.length === 4) {
+            const cropped = await cropPdfRegionToPng(
+              pdfBase64,
+              q.image_page,
+              q.image_box as [number, number, number, number]
+            );
+            if (cropped) {
+              const cropId = `crop-${q.id}`;
+              nextCropped[cropId] = {
+                type: 'image',
+                id: cropId,
+                src: cropped.dataUrl,
+                mimeType: 'image/png',
+                fileName: `Gambar_Soal_${q.number}.png`,
+                widthPx: cropped.widthPx,
+                heightPx: cropped.heightPx,
+                alt: q.image_note || `Gambar utama Soal #${q.number}`,
+                isLegacyVector: false,
+              };
+              q.image_ref = cropId;
+            }
+          }
+        }
+      }
+
+      setCroppedImages(nextCropped);
+      onQuizChange(data);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Terjadi kesalahan saat membuat kuis dari dokumen.'
@@ -118,7 +162,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
 
   const handleDownloadScript = () => {
     if (!scriptCode) return;
-    const baseName = doc.fileName.replace(/\.docx$/i, '') || 'kuis';
+    const baseName = doc.fileName.replace(/\.(docx?|pdf)$/i, '') || 'kuis';
     const blob = new Blob([scriptCode], { type: 'text/javascript;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -374,7 +418,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
             {/* Daftar Soal */}
             <div className="flex flex-col gap-3">
               {quiz.questions.map((q) => {
-                const attachedImg = q.image_ref ? docImages.get(q.image_ref) : undefined;
+                const attachedImg = q.image_ref ? allImages.get(q.image_ref) : undefined;
                 return (
                   <div
                     key={q.id}
@@ -622,7 +666,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                 1. Buka <strong>script.google.com</strong> → 2. Tempel kode → 3. Jalankan{' '}
                 <code className="font-mono text-blue-700">buatKuisGoogleForm()</code>
               </span>
-              {docImages.size > 0 && (
+              {allImages.size > 0 && (
                 <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
                   <input
                     type="checkbox"

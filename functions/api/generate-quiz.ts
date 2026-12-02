@@ -9,17 +9,21 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     const body = (await context.request.json()) as Record<string, unknown>;
     const {
       documentText,
+      pdfBase64,
       fileName,
       quizMode = 'auto',
       questionCount = 5,
       allowedTypes,
     } = body;
 
-    if (typeof documentText !== 'string' || !documentText.trim()) {
+    const hasPdf = typeof pdfBase64 === 'string' && pdfBase64.trim().length > 0;
+    const hasText = typeof documentText === 'string' && documentText.trim().length > 0;
+
+    if (!hasPdf && !hasText) {
       return Response.json({ error: 'Konten dokumen kosong.' }, { status: 400 });
     }
 
-    const apiKey = context.env.GEMINI_API_KEY || '';
+    const apiKey = process.env.GEMINI_API_KEY || context.env.GEMINI_API_KEY || '';
     if (!apiKey) {
       return Response.json({ error: 'GEMINI_API_KEY belum dikonfigurasi.' }, { status: 500 });
     }
@@ -36,19 +40,31 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
           ? `MODE BUAT SOAL: Buat ${Math.min(20, Math.max(2, Number(questionCount) || 5))} soal kuis dari materi dokumen (tipe: ${Array.isArray(allowedTypes) && allowedTypes.length > 0 ? allowedTypes.join(', ') : 'multiple_choice, short_answer, matching, essay'}).`
           : `MODE DETEKSI CERDAS: Jika dokumen berisi butir soal, ekstrak semuanya ("sourceMode": "extracted"). Jika berupa materi ajar tanpa soal, buatkan ${Math.min(15, Math.max(3, Number(questionCount) || 5))} soal variasi ("sourceMode": "generated").`;
 
-    const prompt = `
-Konversi dokumen Word berikut menjadi kuis Google Form tanpa LaTeX (pakai simbol Unicode rapi: x², √x, π, Δ, ∫, ±, ≤, ≥, ≠, →).
+    const promptHeader = `
+Konversi dokumen berikut menjadi kuis Google Form tanpa LaTeX (pakai simbol Unicode rapi: x², √x, π, Δ, ∫, ±, ≤, ≥, ≠, →).
 Tipe valid: multiple_choice, short_answer, matching, essay, true_false.
 Jika ada [[GAMBAR_FILE:img-...]] relevan dengan soal, isi image_ref dan hapus tag dari teks soal.
+Jika membaca PDF dan soal memiliki diagram/ilustrasi, JANGAN pakai screenshot satu halaman penuh; berikan image_page (mulai 1) dan image_box [ymin, xmin, ymax, xmax] (0-1000) yang melingkupi HANYA gambar utamanya saja.
 ${modeInstruction}
-
-DOKUMEN:
-${documentText.slice(0, 45000)}
 `;
+
+    const contents = hasPdf
+      ? {
+          parts: [
+            {
+              inlineData: {
+                data: (pdfBase64 as string).includes(',') ? (pdfBase64 as string).split(',')[1] : (pdfBase64 as string),
+                mimeType: 'application/pdf',
+              },
+            },
+            { text: promptHeader },
+          ],
+        }
+      : `${promptHeader}\nDOKUMEN:\n${String(documentText).slice(0, 45000)}`;
 
     const response = await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
-      contents: prompt,
+      contents,
       config: {
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         responseMimeType: 'application/json',
@@ -84,6 +100,8 @@ ${documentText.slice(0, 45000)}
                   points: { type: Type.INTEGER },
                   image_ref: { type: Type.STRING },
                   image_note: { type: Type.STRING },
+                  image_page: { type: Type.INTEGER },
+                  image_box: { type: Type.ARRAY, items: { type: Type.INTEGER } },
                 },
                 required: ['number', 'type', 'question_text', 'points'],
               },
@@ -108,6 +126,11 @@ ${documentText.slice(0, 45000)}
           points: typeof q.points === 'number' ? q.points : 10,
           image_ref: typeof q.image_ref === 'string' && q.image_ref ? q.image_ref : undefined,
           image_note: typeof q.image_note === 'string' && q.image_note ? q.image_note : undefined,
+          image_page: typeof q.image_page === 'number' ? q.image_page : undefined,
+          image_box:
+            Array.isArray(q.image_box) && q.image_box.length === 4
+              ? q.image_box.map((n) => Number(n))
+              : undefined,
         }))
       : [];
 

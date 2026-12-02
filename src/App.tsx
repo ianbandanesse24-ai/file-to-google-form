@@ -20,6 +20,8 @@ import { KatexMath } from './components/KatexMath';
 import { AiAnalysisModal, AiModalTarget } from './components/AiAnalysisModal';
 import { QuizBuilderPanel } from './components/QuizBuilderPanel';
 import { parseDocxBuffer, ParseProgress } from './lib/docxParser';
+import { parseDocBuffer } from './lib/docParser';
+import { parsePdfBuffer } from './lib/pdfParser';
 import { exportToHtml, exportToJson, exportToMarkdown } from './lib/exporters';
 import { buildSampleDocxBuffer } from './lib/sampleDocx';
 import {
@@ -49,6 +51,16 @@ function triggerFileDownload(content: string, fileName: string, mimeType: string
   URL.revokeObjectURL(url);
 }
 
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
 export function App() {
   const [doc, setDoc] = useState<ParsedDocument | null>(null);
   const [parsing, setParsing] = useState(false);
@@ -66,6 +78,7 @@ export function App() {
   const [workspaceView, setWorkspaceView] = useState<'reader' | 'quiz'>('reader');
   const [generatedQuiz, setGeneratedQuiz] = useState<GeneratedQuiz | null>(null);
   const [quizTriggerCount, setQuizTriggerCount] = useState(0);
+  const [pdfBase64, setPdfBase64] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const formulaCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -99,21 +112,43 @@ export function App() {
     setErrorMsg(null);
     setSelectedFormulaId(null);
     setGeneratedQuiz(null);
+    setPdfBase64(null);
     setWorkspaceView('reader');
     setProgress({ percent: 5, stage: 'Memulai pembacaan dokumen...' });
 
     try {
-      const parsed = await parseDocxBuffer(buffer, fileName, (p) => setProgress(p));
+      const lower = fileName.toLowerCase();
+      const bytes = new Uint8Array(buffer);
+      const isPdfMagic =
+        bytes.length >= 5 &&
+        bytes[0] === 0x25 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x44 &&
+        bytes[3] === 0x46;
+
+      let parsed: ParsedDocument;
+      if (lower.endsWith('.pdf') || isPdfMagic) {
+        parsed = await parsePdfBuffer(buffer, fileName, (p) => setProgress(p));
+        if (buffer.byteLength <= 12 * 1024 * 1024) {
+          setPdfBase64(arrayBufferToBase64(buffer));
+        }
+      } else if (lower.endsWith('.doc') && !lower.endsWith('.docx')) {
+        parsed = await parseDocBuffer(buffer, fileName, (p) => setProgress(p));
+      } else {
+        parsed = await parseDocxBuffer(buffer, fileName, (p) => setProgress(p));
+      }
+
       setDoc(parsed);
       if (parsed.formulas.length > 0) {
         setSelectedFormulaId(parsed.formulas[0].id);
       }
     } catch (err) {
       setDoc(null);
+      setPdfBase64(null);
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Terjadi kesalahan yang tidak terduga saat membaca file .docx.'
+          : 'Terjadi kesalahan yang tidak terduga saat membaca dokumen.'
       );
     } finally {
       setParsing(false);
@@ -124,15 +159,9 @@ export function App() {
     async (file: File | null | undefined) => {
       if (!file) return;
       const lower = file.name.toLowerCase();
-      if (lower.endsWith('.doc') && !lower.endsWith('.docx')) {
+      if (!lower.endsWith('.docx') && !lower.endsWith('.doc') && !lower.endsWith('.pdf')) {
         setErrorMsg(
-          'File berformat .doc (Word 97–2003) lama tidak didukung oleh parser XML .docx. Buka di Microsoft Word lalu pilih "Save As" -> "Word Document (.docx)".'
-        );
-        return;
-      }
-      if (!lower.endsWith('.docx')) {
-        setErrorMsg(
-          `Format file "${file.name}" bukan .docx. Silakan pilih dokumen Microsoft Word berakhiran .docx.`
+          `Format file "${file.name}" tidak didukung. Silakan pilih file Word (.docx, .doc) atau dokumen PDF (.pdf).`
         );
         return;
       }
@@ -251,7 +280,7 @@ export function App() {
 
   const handleExport = async (kind: 'md' | 'html' | 'json', mode: 'download' | 'copy') => {
     if (!doc) return;
-    const baseName = doc.fileName.replace(/\.docx$/i, '') || 'dokumen';
+    const baseName = doc.fileName.replace(/\.(docx?|pdf)$/i, '') || 'dokumen';
     let content = '';
     let ext = '';
     let mime = '';
@@ -576,7 +605,7 @@ export function App() {
                 Word Math Reader
               </h1>
               <p className="hidden truncate text-[11px] text-slate-500 sm:block">
-                Pembaca .docx lokal di browser · OMML → KaTeX · Ekspor &amp; Analisis AI
+                Pembaca .docx, .doc &amp; .pdf di browser · OMML → KaTeX · Kuis &amp; Analisis AI
               </p>
             </div>
           </div>
@@ -585,7 +614,7 @@ export function App() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              accept=".docx,.doc,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/pdf"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -609,7 +638,7 @@ export function App() {
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
             >
               <FileUp className="h-3.5 w-3.5" />
-              Pilih File .docx
+              Pilih File
             </button>
           </div>
         </div>
@@ -663,10 +692,10 @@ export function App() {
                 <UploadCloud className="h-7 w-7" />
               </div>
               <h2 className="mt-5 text-lg font-bold text-slate-900">
-                Seret &amp; Lepas File Microsoft Word (.docx) di Sini
+                Seret &amp; Lepas File Word (.docx, .doc) atau PDF di Sini
               </h2>
               <p className="mt-2 max-w-lg text-sm leading-relaxed text-slate-600">
-                Seluruh file dibuka langsung di browser Anda (tanpa unggah ke server). Rumus OMML dirender dengan KaTeX, lengkap dengan simbol, tabel, dan gambar.
+                Seluruh file dibuka rapi dan terstruktur di browser Anda. Rumus OMML dirender dengan KaTeX, gambar utama dokumen diekstrak terpisah (bukan screenshot halaman PDF), dan siap dijadikan kuis Apps Script.
               </p>
 
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -679,7 +708,7 @@ export function App() {
                   className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
                 >
                   <FileUp className="h-4 w-4" />
-                  Pilih File .docx
+                  Pilih File (.docx / .doc / .pdf)
                 </button>
                 <button
                   type="button"
@@ -802,6 +831,7 @@ export function App() {
             {workspaceView === 'quiz' ? (
               <QuizBuilderPanel
                 doc={doc}
+                pdfBase64={pdfBase64}
                 quiz={generatedQuiz}
                 onQuizChange={setGeneratedQuiz}
                 autoTriggerCount={quizTriggerCount}
