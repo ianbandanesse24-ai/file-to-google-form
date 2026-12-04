@@ -593,24 +593,28 @@ export function App() {
       }}
       onDrop={handleDrop}
     >
-      {/* Top Bar — 3-Zone Single Row */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
-              <span className="font-serif text-base font-bold italic">∑</span>
+      {/* Top Bar — Elite Modern 3-Zone Contract */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-8 px-6 sm:px-10">
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white shadow-xs">
+              <span className="font-serif text-lg font-bold italic">∑</span>
             </div>
-            <div className="min-w-0">
-              <h1 className="truncate text-sm font-bold tracking-tight text-slate-900 sm:text-base">
-                Word Math Reader
-              </h1>
-              <p className="hidden truncate text-[11px] text-slate-500 sm:block">
-                Pembaca .docx, .doc &amp; .pdf di browser · OMML → KaTeX · Kuis &amp; Analisis AI
-              </p>
+            <div>
+              <span className="text-base font-bold tracking-tight text-slate-900">
+                SMART DOC
+              </span>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600">
+            <span className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0">Parser OMML</span>
+            <span className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0">KaTeX Math</span>
+            <span className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0">AI Vision</span>
+            <span className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0">Google Apps Script</span>
+          </nav>
+
+          <div className="flex items-center gap-3 shrink-0">
             <input
               ref={fileInputRef}
               type="file"
@@ -626,7 +630,7 @@ export function App() {
               type="button"
               onClick={handleLoadSample}
               disabled={parsing}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
             >
               <FlaskConical className="h-3.5 w-3.5 text-blue-600" />
               Dokumen Contoh
@@ -635,7 +639,7 @@ export function App() {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={parsing}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-slate-800 disabled:opacity-50"
             >
               <FileUp className="h-3.5 w-3.5" />
               Pilih File
@@ -679,36 +683,34 @@ export function App() {
       <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-4 py-5 sm:px-6">
         {!doc ? (
           /* Empty State & Dropzone */
-          <div className="flex flex-1 items-center justify-center py-8">
+          <div className="flex flex-1 items-center justify-center py-12">
             <div
               onClick={() => fileInputRef.current?.click()}
-              className={`flex w-full max-w-2xl cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed bg-white px-6 py-12 text-center transition ${
-                isDragging
-                  ? 'border-blue-500 bg-blue-50/40'
-                  : 'border-slate-300 hover:border-blue-400 hover:bg-slate-50/40'
+              className={`flex w-full max-w-2xl cursor-pointer flex-col items-center rounded-2xl border border-slate-200/90 bg-white px-8 py-16 text-center shadow-xs transition hover:border-slate-300 hover:shadow-md ${
+                isDragging ? 'border-blue-500 bg-blue-50/30' : ''
               }`}
             >
-              <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600">
-                <UploadCloud className="h-7 w-7" />
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-sm">
+                <UploadCloud className="h-8 w-8" />
               </div>
-              <h2 className="mt-5 text-lg font-bold text-slate-900">
-                Seret &amp; Lepas File Word (.docx, .doc) atau PDF di Sini
+              <h2 className="mt-6 text-xl font-bold tracking-tight text-slate-900">
+                Unggah Dokumen Word (.docx, .doc) atau PDF
               </h2>
-              <p className="mt-2 max-w-lg text-sm leading-relaxed text-slate-600">
-                Seluruh file dibuka rapi dan terstruktur di browser Anda. Rumus OMML dirender dengan KaTeX, gambar utama dokumen diekstrak terpisah (bukan screenshot halaman PDF), dan siap dijadikan kuis Apps Script.
+              <p className="mt-2.5 max-w-md text-sm leading-relaxed text-slate-600">
+                Sistem membaca rumus OMML, simbol, tabel, serta mengekstrak gambar utama soal secara otomatis untuk dikonversi menjadi kuis Google Apps Script siap pakai.
               </p>
 
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     fileInputRef.current?.click();
                   }}
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+                  className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-slate-800"
                 >
                   <FileUp className="h-4 w-4" />
-                  Pilih File (.docx / .doc / .pdf)
+                  Pilih File Dokumen
                 </button>
                 <button
                   type="button"
@@ -716,29 +718,29 @@ export function App() {
                     e.stopPropagation();
                     void handleLoadSample();
                   }}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                 >
                   <FlaskConical className="h-4 w-4 text-blue-600" />
                   Muat Dokumen Contoh
                 </button>
               </div>
 
-              <div className="mt-8 grid w-full grid-cols-2 gap-3 border-t border-slate-100 pt-6 text-left text-xs text-slate-600 sm:grid-cols-4">
+              <div className="mt-10 grid w-full grid-cols-2 gap-4 border-t border-slate-100 pt-8 text-left text-xs text-slate-500 sm:grid-cols-4">
                 <div>
-                  <span className="block font-semibold text-slate-800">Rumus OMML → KaTeX</span>
-                  Pecahan, akar, integral, matriks, sistem persamaan.
+                  <span className="block font-semibold text-slate-800 mb-0.5">Rumus OMML</span>
+                  Konversi KaTeX presisi tinggi.
                 </div>
                 <div>
-                  <span className="block font-semibold text-slate-800">Simbol &amp; Tabel</span>
-                  Font Symbol/Wingdings, Yunani, dan rumus di dalam tabel.
+                  <span className="block font-semibold text-slate-800 mb-0.5">Simbol &amp; Tabel</span>
+                  Dukungan font khusus &amp; matriks.
                 </div>
                 <div>
-                  <span className="block font-semibold text-slate-800">Gambar &amp; OLE</span>
-                  DrawingML, ukuran EMU asli, serta deteksi WMF/MathType.
+                  <span className="block font-semibold text-slate-800 mb-0.5">Gambar Otomatis</span>
+                  Deteksi &amp; crop gambar utama.
                 </div>
                 <div>
-                  <span className="block font-semibold text-slate-800">Ekspor &amp; Gemini AI</span>
-                  Markdown LaTeX, HTML, JSON, serta verifikasi rumus AI.
+                  <span className="block font-semibold text-slate-800 mb-0.5">Apps Script</span>
+                  Salin &amp; jalankan di Google Forms.
                 </div>
               </div>
             </div>

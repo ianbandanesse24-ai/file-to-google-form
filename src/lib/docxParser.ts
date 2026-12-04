@@ -428,11 +428,27 @@ export async function parseDocxBuffer(
     return { ...entry, id: imgId };
   }
 
-  async function extractDrawingImage(drawingEl: Element): Promise<ImageRun | null> {
-    const blipEl = findFirstDescendant(drawingEl, 'blip');
-    if (!blipEl) return null;
-    const relId = getAttr(blipEl, ['r:embed', 'embed', 'r:link', 'link']);
-    if (!relId) return null;
+  function findAllDescendants(el: Element, localName: string): Element[] {
+    const matches: Element[] = [];
+    const walk = (node: Element) => {
+      for (let i = 0; i < node.childNodes.length; i++) {
+        const child = node.childNodes[i];
+        if (child.nodeType === 1) {
+          const childEl = child as Element;
+          if (childEl.localName === localName) {
+            matches.push(childEl);
+          }
+          walk(childEl);
+        }
+      }
+    };
+    walk(el);
+    return matches;
+  }
+
+  async function extractDrawingImages(drawingEl: Element): Promise<ImageRun[]> {
+    const blips = findAllDescendants(drawingEl, 'blip');
+    if (blips.length === 0) return [];
 
     const extentEl = findFirstDescendant(drawingEl, 'extent') || findFirstDescendant(drawingEl, 'ext');
     const cx = getAttr(extentEl, ['cx']);
@@ -440,11 +456,20 @@ export async function parseDocxBuffer(
     const docPr = findFirstDescendant(drawingEl, 'docPr');
     const alt = getAttr(docPr, ['descr', 'title', 'name']) || 'Gambar dokumen';
 
-    return resolveMediaByRelId(relId, {
-      widthPx: emuToPx(cx),
-      heightPx: emuToPx(cy),
-      alt,
-    });
+    const seenRels = new Set<string>();
+    const out: ImageRun[] = [];
+    for (const blipEl of blips) {
+      const relId = getAttr(blipEl, ['r:embed', 'embed', 'r:link', 'link']);
+      if (!relId || seenRels.has(relId)) continue;
+      seenRels.add(relId);
+      const img = await resolveMediaByRelId(relId, {
+        widthPx: blips.length === 1 ? emuToPx(cx) : undefined,
+        heightPx: blips.length === 1 ? emuToPx(cy) : undefined,
+        alt,
+      });
+      if (img) out.push(img);
+    }
+    return out;
   }
 
   async function extractPictOrObjectImage(
@@ -534,8 +559,8 @@ export async function parseDocxBuffer(
       } else if (name === 'br' || name === 'cr') {
         runsOut.push({ type: 'lineBreak' });
       } else if (name === 'drawing') {
-        const img = await extractDrawingImage(child);
-        if (img) runsOut.push(img);
+        const imgs = await extractDrawingImages(child);
+        for (const img of imgs) runsOut.push(img);
       } else if (name === 'pict') {
         const img = await extractPictOrObjectImage(child);
         if (img) runsOut.push(img);
@@ -571,16 +596,57 @@ export async function parseDocxBuffer(
           isEdited: false,
         });
       } else if (name === 'AlternateContent') {
-        const choiceEl = findDirectChild(child, 'Choice') || findDirectChild(child, 'Fallback');
-        const drawingEl = choiceEl ? findFirstDescendant(choiceEl, 'drawing') : findFirstDescendant(child, 'drawing');
-        if (drawingEl) {
-          const img = await extractDrawingImage(drawingEl);
-          if (img) runsOut.push(img);
-        } else {
-          const pictEl = findFirstDescendant(child, 'pict');
-          if (pictEl) {
-            const img = await extractPictOrObjectImage(pictEl);
-            if (img) runsOut.push(img);
+        const choiceEl = findDirectChild(child, 'Choice');
+        const fallbackEl = findDirectChild(child, 'Fallback');
+        let added = false;
+
+        if (choiceEl) {
+          const drawingEl = findFirstDescendant(choiceEl, 'drawing');
+          if (drawingEl) {
+            const imgs = await extractDrawingImages(drawingEl);
+            for (const img of imgs) {
+              runsOut.push(img);
+              added = true;
+            }
+          }
+          if (!added) {
+            const pictEl = findFirstDescendant(choiceEl, 'pict');
+            if (pictEl) {
+              const img = await extractPictOrObjectImage(pictEl);
+              if (img) {
+                runsOut.push(img);
+                added = true;
+              }
+            }
+          }
+        }
+
+        if (!added && fallbackEl) {
+          const drawingEl = findFirstDescendant(fallbackEl, 'drawing');
+          if (drawingEl) {
+            const imgs = await extractDrawingImages(drawingEl);
+            for (const img of imgs) {
+              runsOut.push(img);
+              added = true;
+            }
+          }
+          if (!added) {
+            const pictEl = findFirstDescendant(fallbackEl, 'pict');
+            if (pictEl) {
+              const img = await extractPictOrObjectImage(pictEl);
+              if (img) {
+                runsOut.push(img);
+                added = true;
+              }
+            }
+          }
+        }
+
+        if (!added && !choiceEl && !fallbackEl) {
+          const drawingEl = findFirstDescendant(child, 'drawing');
+          if (drawingEl) {
+            const imgs = await extractDrawingImages(drawingEl);
+            for (const img of imgs) runsOut.push(img);
           }
         }
       }

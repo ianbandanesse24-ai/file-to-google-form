@@ -2,23 +2,28 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Calculator,
   Check,
   Code2,
   Copy,
   Download,
   Loader2,
   Plus,
+  ScanSearch,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { ImageRun, ParsedDocument } from '../types/document';
 import { GeneratedQuiz, QuizQuestion, QuizQuestionType } from '../types/quiz';
 import {
+  autoLinkDocumentImagesToQuestions,
   collectImagesFromDocument,
   generateAppsScriptCode,
+  hasVisualFigureCue,
   serializeDocumentForQuiz,
 } from '../lib/appsScriptGenerator';
 import { cropPdfRegionToPng } from '../lib/pdfParser';
+import { distribute100Points } from '../lib/pointDistributor';
 
 interface QuizBuilderPanelProps {
   doc: ParsedDocument;
@@ -56,8 +61,12 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [includeImages, setIncludeImages] = useState(true);
+  const [autoDetectImages, setAutoDetectImages] = useState(true);
+  const [autoDetectStatus, setAutoDetectStatus] = useState<string | null>(null);
   const [copiedScript, setCopiedScript] = useState(false);
   const [croppedImages, setCroppedImages] = useState<Record<string, ImageRun>>({});
+  const [detectingFigureId, setDetectingFigureId] = useState<string | null>(null);
+  const [figureNotices, setFigureNotices] = useState<Record<string, string>>({});
 
   const docImages = useMemo(() => collectImagesFromDocument(doc), [doc]);
 
@@ -82,6 +91,8 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
   const handleGenerateQuiz = async () => {
     setLoading(true);
     setError(null);
+    setAutoDetectStatus(null);
+    setFigureNotices({});
     try {
       const { text } = serializeDocumentForQuiz(doc);
       if (!text.trim() && !pdfBase64) {
@@ -106,9 +117,15 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
         throw new Error(data?.error || 'Gagal mengonversi dokumen menjadi kuis.');
       }
 
+      let processedQuestions = Array.isArray(data.questions) ? [...data.questions] : [];
+
+      if (autoDetectImages) {
+        processedQuestions = autoLinkDocumentImagesToQuestions(processedQuestions, text, docImages);
+      }
+
       const nextCropped: Record<string, ImageRun> = {};
-      if (pdfBase64 && Array.isArray(data.questions)) {
-        for (const q of data.questions) {
+      if (pdfBase64 && processedQuestions.length > 0) {
+        for (const q of processedQuestions) {
           const hasEmbeddedRef = q.image_ref && docImages.has(q.image_ref);
           if (!hasEmbeddedRef && q.image_page && Array.isArray(q.image_box) && q.image_box.length === 4) {
             const cropped = await cropPdfRegionToPng(
@@ -133,8 +150,13 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
             }
           }
         }
+        // Deteksi gambar otomatis dibatasi HANYA pada file asli (tanpa pembuatan gambar fiktif untuk soal tanpa gambar)
       }
 
+      // Terapkan aturan: total seluruh poin soal WAJIB 100, berupa bilangan bulat (tanpa desimal), poin lebih tinggi untuk soal lebih sulit
+      const normalizedWith100Points = distribute100Points(processedQuestions);
+
+      data.questions = normalizedWith100Points;
       setCroppedImages(nextCropped);
       onQuizChange(data);
     } catch (err) {
@@ -142,6 +164,7 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
         err instanceof Error ? err.message : 'Terjadi kesalahan saat membuat kuis dari dokumen.'
       );
     } finally {
+      setAutoDetectStatus(null);
       setLoading(false);
     }
   };
@@ -152,6 +175,94 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoTriggerCount]);
+
+  const handleDetectQuestionFigure = async (q: QuizQuestion) => {
+    if (!pdfBase64 || detectingFigureId) return;
+    setDetectingFigureId(q.id);
+    setError(null);
+    setFigureNotices((prev) => {
+      const next = { ...prev };
+      delete next[q.id];
+      return next;
+    });
+
+    try {
+      const res = await fetch('/api/analyze-math', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'detect_question_figure',
+          pdfBase64,
+          questionText: q.question_text,
+          questionNumber: q.number,
+        }),
+      });
+
+      const data = (await res.json()) as {
+        found?: boolean;
+        image_page?: number;
+        image_box?: number[];
+        image_note?: string;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        throw new Error(data?.error || 'Gagal mendeteksi gambar utama soal.');
+      }
+
+      if (!data.found || !data.image_page || !Array.isArray(data.image_box) || data.image_box.length !== 4) {
+        setFigureNotices((prev) => ({
+          ...prev,
+          [q.id]: data.image_note || 'Tidak ditemukan gambar utama khusus untuk soal ini.',
+        }));
+        return;
+      }
+
+      const cropped = await cropPdfRegionToPng(
+        pdfBase64,
+        data.image_page,
+        data.image_box as [number, number, number, number]
+      );
+
+      if (!cropped) {
+        setFigureNotices((prev) => ({
+          ...prev,
+          [q.id]: 'Area gambar ditolak karena menyerupai halaman penuh atau terlalu kecil.',
+        }));
+        return;
+      }
+
+      const cropId = `crop-${q.id}-${Date.now()}`;
+      setCroppedImages((prev) => ({
+        ...prev,
+        [cropId]: {
+          type: 'image',
+          id: cropId,
+          src: cropped.dataUrl,
+          mimeType: 'image/png',
+          fileName: `Gambar_Utama_Soal_${q.number}.png`,
+          widthPx: cropped.widthPx,
+          heightPx: cropped.heightPx,
+          alt: data.image_note || `Gambar utama Soal #${q.number}`,
+          isLegacyVector: false,
+        },
+      }));
+
+      updateQuestion(q.id, {
+        image_ref: cropId,
+        image_page: data.image_page,
+        image_box: data.image_box,
+        image_note: data.image_note,
+      });
+    } catch (err) {
+      setFigureNotices((prev) => ({
+        ...prev,
+        [q.id]: err instanceof Error ? err.message : 'Gagal mendeteksi gambar utama soal.',
+      }));
+    } finally {
+      setDetectingFigureId(null);
+    }
+  };
 
   const handleCopyScript = async () => {
     if (!scriptCode) return;
@@ -174,11 +285,24 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const updateQuestion = (qId: string, patch: Partial<QuizQuestion>) => {
-    if (!quiz) return;
+  const handleAutoBalance100Points = () => {
+    if (!quiz || quiz.questions.length === 0) return;
+    const rebalanced = distribute100Points(quiz.questions);
     onQuizChange({
       ...quiz,
-      questions: quiz.questions.map((q) => (q.id === qId ? { ...q, ...patch } : q)),
+      questions: rebalanced,
+    });
+  };
+
+  const updateQuestion = (qId: string, patch: Partial<QuizQuestion>) => {
+    if (!quiz) return;
+    const cleanPatch = { ...patch };
+    if ('points' in cleanPatch && typeof cleanPatch.points === 'number') {
+      cleanPatch.points = Math.max(1, Math.round(cleanPatch.points));
+    }
+    onQuizChange({
+      ...quiz,
+      questions: quiz.questions.map((q) => (q.id === qId ? { ...q, ...cleanPatch } : q)),
     });
   };
 
@@ -187,7 +311,8 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
     const remaining = quiz.questions
       .filter((q) => q.id !== qId)
       .map((q, idx) => ({ ...q, number: idx + 1 }));
-    onQuizChange({ ...quiz, questions: remaining });
+    const rebalanced = remaining.length > 0 ? distribute100Points(remaining) : remaining;
+    onQuizChange({ ...quiz, questions: rebalanced });
   };
 
   const addBlankQuestion = () => {
@@ -202,9 +327,10 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
       matching_rows: [],
       matching_columns: [],
       correct_answer: 'A',
-      points: quiz.settings.default_points || 10,
+      points: 10,
     };
-    onQuizChange({ ...quiz, questions: [...quiz.questions, newQ] });
+    const rebalanced = distribute100Points([...quiz.questions, newQ]);
+    onQuizChange({ ...quiz, questions: rebalanced });
   };
 
   const toggleTypeFilter = (t: QuizQuestionType) => {
@@ -320,6 +446,16 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
               </div>
             </div>
           )}
+
+          <label className="inline-flex cursor-pointer items-center gap-1.5 border-l border-slate-200 pl-3 font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={autoDetectImages}
+              onChange={(e) => setAutoDetectImages(e.target.checked)}
+              className="rounded border-slate-300 text-blue-600"
+            />
+            Deteksi gambar otomatis
+          </label>
         </div>
       </div>
 
@@ -330,14 +466,21 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
         </div>
       )}
 
+      {autoDetectStatus && quiz && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-medium text-blue-900">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-blue-600" />
+          <span>{autoDetectStatus}</span>
+        </div>
+      )}
+
       {loading && !quiz && (
         <div className="flex flex-col items-center justify-center rounded-xl border border-slate-200 bg-white py-16 text-center">
           <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
           <p className="mt-3 text-sm font-semibold text-slate-900">
-            Menganalisis dokumen Word menjadi soal kuis...
+            {autoDetectStatus || 'Menganalisis dokumen menjadi soal kuis...'}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Memetakan nomor soal, tipe (Pilihan Ganda, Isian Singkat, Menjodohkan, Esai), bobot poin, gambar, dan kode Apps Script.
+            Memetakan nomor soal, tipe (Pilihan Ganda, Isian Singkat, Menjodohkan, Esai), deteksi gambar utama otomatis, dan kode Apps Script.
           </p>
         </div>
       )}
@@ -352,9 +495,36 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Pengaturan Kuis Google Form
                 </span>
-                <span className="font-mono text-xs text-slate-600 tabular-nums">
-                  {quiz.questions.length} Soal · Total {totalPoints} Poin
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 font-mono text-xs font-semibold tabular-nums ${
+                      totalPoints === 100
+                        ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : 'border border-amber-300 bg-amber-50 text-amber-900'
+                    }`}
+                  >
+                    {totalPoints === 100 ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        {quiz.questions.length} Soal · Total 100 Poin (Tepat)
+                      </>
+                    ) : (
+                      <>
+                        <AlertCircle className="h-3.5 w-3.5 text-amber-600" />
+                        {quiz.questions.length} Soal · Total {totalPoints}/100 Poin
+                      </>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAutoBalance100Points}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-2xs transition hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700"
+                    title="Sesuaikan poin seluruh soal secara otomatis berdasarkan tingkat kesulitan soal agar total persis 100 poin integer"
+                  >
+                    <Calculator className="h-3.5 w-3.5 text-blue-600" />
+                    Auto Poin 100
+                  </button>
+                </div>
               </div>
 
               <div className="mt-3 grid grid-cols-1 gap-2.5">
@@ -456,16 +626,18 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
 
                       <div className="flex items-center gap-2">
                         <label className="flex items-center gap-1 text-xs text-slate-600">
-                          <span>Poin:</span>
+                          <span title="Poin soal (bilangan bulat, tanpa desimal)">Poin:</span>
                           <input
                             type="number"
-                            min={0}
+                            min={1}
                             max={100}
-                            value={q.points}
-                            onChange={(e) =>
-                              updateQuestion(q.id, { points: Math.max(0, Number(e.target.value) || 0) })
-                            }
-                            className="w-14 rounded border border-slate-200 px-1.5 py-0.5 font-mono text-xs text-slate-800"
+                            step={1}
+                            value={Math.round(q.points)}
+                            onChange={(e) => {
+                              const val = Math.max(1, Math.round(Number(e.target.value) || 1));
+                              updateQuestion(q.id, { points: val });
+                            }}
+                            className="w-14 rounded border border-slate-200 px-1.5 py-0.5 font-mono text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
                           />
                         </label>
                         <button
@@ -488,18 +660,69 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
                         />
                         <div className="min-w-0 flex-1 text-[11px] text-slate-600">
                           <span className="block font-semibold text-slate-800">
-                            Gambar Terlampir: {attachedImg.fileName}
+                            Gambar Utama Soal: {attachedImg.fileName}
                           </span>
-                          <span className="truncate block">{attachedImg.alt}</span>
+                          <span className="block truncate">{attachedImg.alt}</span>
                         </div>
+                        <div className="flex flex-col items-end gap-1">
+                          {pdfBase64 && (
+                            <button
+                              type="button"
+                              disabled={detectingFigureId !== null}
+                              onClick={() => void handleDetectQuestionFigure(q)}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline disabled:opacity-50"
+                            >
+                              {detectingFigureId === q.id ? (
+                                <>
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  Mendeteksi...
+                                </>
+                              ) : (
+                                <>
+                                  <ScanSearch className="h-3 w-3" />
+                                  Deteksi Ulang (AI)
+                                </>
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => updateQuestion(q.id, { image_ref: undefined })}
+                            className="text-[11px] font-medium text-red-600 hover:underline"
+                          >
+                            Lepas
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {!attachedImg?.src && pdfBase64 && (
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                         <button
                           type="button"
-                          onClick={() => updateQuestion(q.id, { image_ref: undefined })}
-                          className="text-[11px] font-medium text-red-600 hover:underline"
+                          disabled={detectingFigureId !== null}
+                          onClick={() => void handleDetectQuestionFigure(q)}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 disabled:opacity-50"
                         >
-                          Lepas
+                          {detectingFigureId === q.id ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                              Mencari gambar utama di PDF...
+                            </>
+                          ) : (
+                            <>
+                              <ScanSearch className="h-3.5 w-3.5 text-blue-600" />
+                              Deteksi Gambar Utama Soal (AI)
+                            </>
+                          )}
                         </button>
                       </div>
+                    )}
+
+                    {figureNotices[q.id] && (
+                      <p className="mt-1.5 text-[11px] text-amber-700">
+                        {figureNotices[q.id]}
+                      </p>
                     )}
 
                     <textarea

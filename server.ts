@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
+import { distribute100Points } from './src/lib/pointDistributor';
 
 dotenv.config();
 
@@ -49,6 +50,34 @@ function cleanLatexResponse(raw: string): string {
   return text;
 }
 
+function sanitizeImageRef(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw
+    .replace(/^\[\[GAMBAR_FILE:/i, '')
+    .replace(/\]\]$/g, '')
+    .split('|')[0]
+    .trim();
+  return /^img-[a-zA-Z0-9_-]+$/.test(cleaned) ? cleaned : undefined;
+}
+
+function sanitizeImageBox(raw: unknown): [number, number, number, number] | undefined {
+  if (!Array.isArray(raw) || raw.length !== 4) return undefined;
+  const nums = raw.map((n) => Math.round(Number(n)));
+  if (nums.some((n) => !Number.isFinite(n))) return undefined;
+  const ymin = Math.max(0, Math.min(990, nums[0]));
+  const xmin = Math.max(0, Math.min(990, nums[1]));
+  const ymax = Math.max(ymin + 15, Math.min(1000, nums[2]));
+  const xmax = Math.max(xmin + 15, Math.min(1000, nums[3]));
+  const heightSpan = ymax - ymin;
+  const widthSpan = xmax - xmin;
+  const areaFraction = (heightSpan * widthSpan) / 1_000_000;
+  // Tolak bounding box jika hampir satu halaman penuh (bukan gambar utama soal)
+  if ((heightSpan > 800 && widthSpan > 800) || areaFraction > 0.65) {
+    return undefined;
+  }
+  return [ymin, xmin, ymax, xmax];
+}
+
 async function callGeminiWithFallback(
   ai: GoogleGenAI,
   params: {
@@ -58,9 +87,9 @@ async function callGeminiWithFallback(
   }
 ) {
   const attempts: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
     { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
     { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
+    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
   ];
 
   let lastError: unknown = null;
@@ -110,7 +139,8 @@ async function startServer() {
 
   app.post('/api/analyze-math', async (req, res) => {
     try {
-      const { mode, latex, imageData, mimeType, context, task } = req.body ?? {};
+      const { mode, latex, imageData, mimeType, context, task, pdfBase64, questionText, questionNumber } =
+        req.body ?? {};
 
       if (typeof mode !== 'string') {
         return res.status(400).json({ error: 'Parameter "mode" wajib diisi.' });
@@ -279,6 +309,90 @@ async function startServer() {
         });
       }
 
+      if (mode === 'detect_question_figure') {
+        if (typeof pdfBase64 !== 'string' || !pdfBase64.trim()) {
+          return res.status(400).json({ error: 'Data PDF wajib disertakan untuk mendeteksi gambar utama soal.' });
+        }
+        if (typeof questionText !== 'string' || !questionText.trim()) {
+          return res.status(400).json({ error: 'Teks soal wajib diisi untuk mencocokkan gambar utama.' });
+        }
+
+        const cleanPdf = pdfBase64.includes(',') ? pdfBase64.split(',')[1] : pdfBase64.trim();
+        const qNumLabel =
+          typeof questionNumber === 'number' && Number.isFinite(questionNumber)
+            ? `Nomor soal: ${questionNumber}`
+            : '';
+
+        const promptText = [
+          'Tugas: Temukan HANYA SATU gambar/diagram/grafik/ilustrasi UTAMA yang menjadi patokan untuk soal berikut di dalam PDF terlampir.',
+          qNumLabel,
+          `Teks soal: ${questionText.slice(0, 1500)}`,
+          '',
+          'ATURAN KETAT:',
+          '1. Cari gambar/ilustrasi/diagram/bangun geometri/grafik yang benar-benar dirujuk atau menjadi bagian dari soal tersebut (bukan logo sekolah/kop surat, bukan header/footer, bukan watermark, dan BUKAN screenshot satu halaman penuh).',
+          '2. Jika gambar utama tersebut ditemukan, kembalikan found = true, image_page = nomor halaman PDF (mulai dari 1), image_note = deskripsi singkat gambar utama dalam Bahasa Indonesia, dan image_box = [ymin, xmin, ymax, xmax] dalam skala 0..1000 yang melingkupi SECARA KETAT area gambar utamanya saja (tanpa teks soal maupun margin kosong).',
+          '3. JANGAN pernah mengembalikan koordinat halaman penuh seperti [0, 0, 1000, 1000]. Jika soal ini tidak memiliki gambar utama khusus, kembalikan found = false, image_page = 0, image_box = [], image_note = "Tidak ada gambar utama pada soal ini.".',
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        const response = await callGeminiWithFallback(ai, {
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  data: cleanPdf,
+                  mimeType: 'application/pdf',
+                },
+              },
+              { text: promptText },
+            ],
+          },
+          jsonSchema: {
+            type: Type.OBJECT,
+            properties: {
+              found: { type: Type.BOOLEAN },
+              image_page: { type: Type.INTEGER },
+              image_box: {
+                type: Type.ARRAY,
+                items: { type: Type.INTEGER },
+              },
+              image_note: { type: Type.STRING },
+            },
+            required: ['found', 'image_page', 'image_box', 'image_note'],
+          },
+        });
+
+        const parsed = JSON.parse((response.text || '{}').trim());
+        const validBox = parsed.found ? sanitizeImageBox(parsed.image_box) : undefined;
+        const validPage =
+          typeof parsed.image_page === 'number' && parsed.image_page >= 1
+            ? Math.round(parsed.image_page)
+            : 0;
+
+        if (!parsed.found || !validBox || validPage < 1) {
+          return res.json({
+            found: false,
+            image_page: 0,
+            image_box: [],
+            image_note:
+              typeof parsed.image_note === 'string' && parsed.image_note.trim()
+                ? parsed.image_note
+                : 'Tidak ditemukan gambar utama khusus untuk soal ini.',
+          });
+        }
+
+        return res.json({
+          found: true,
+          image_page: validPage,
+          image_box: validBox,
+          image_note:
+            typeof parsed.image_note === 'string' && parsed.image_note.trim()
+              ? parsed.image_note
+              : 'Gambar utama soal terdeteksi.',
+        });
+      }
+
       return res.status(400).json({ error: `Mode analisis "${mode}" tidak dikenali.` });
     } catch (error: unknown) {
       console.error('Error in /api/analyze-math:', error);
@@ -340,13 +454,19 @@ ATURAN PEMETAAN MODEL TES & FORMAT:
    - "essay": Esai / Uraian (pertanyaan uraian panjang)
    - "true_false": Benar / Salah (opsi ["Benar", "Salah"])
 2. DILARANG memakai sintaks LaTeX (tanpa $, $$, \\frac, \\sqrt, \\sum, \\(, \\[) karena Google Form tidak merender LaTeX. Gunakan teks biasa dan simbol Unicode rapi: x², x₁, √(a² + b²), ½, ¾, ±, ×, ÷, ≠, ≈, ≤, ≥, ∞, π, θ, α, β, Δ, Σ, ∫, →, °, H₂O.
-3. ATURAN GAMBAR UTAMA (BUKAN SCREENSHOT HALAMAN PENUH):
-   - Jika pada teks dokumen Word (.docx/.doc) atau PDF terdapat penanda gambar tertanam [[GAMBAR_FILE:img-1]] yang merupakan gambar utama/ilustrasi soal tersebut, isi "image_ref" dengan ID tersebut (mis. "img-1") lalu HAPUS tag [[GAMBAR_FILE:...]] dari teks soal.
-   - Jika membaca dokumen PDF secara visual dan soal memiliki gambar utama (diagram, grafik, bangun geometri, rangkaian, foto, ilustrasi), JANGAN mengambil satu halaman penuh! Isi:
+3. ATURAN DETEKSI GAMBAR UTAMA OTOMATIS (BUKAN SCREENSHOT HALAMAN PENUH):
+   - Periksa secara otomatis setiap soal: apabila teks soal memuat petunjuk visual ("perhatikan gambar", "diagram", "grafik", "bangun", "rangkaian", "koordinat", "tabel bergambar", dll.) atau secara visual terdapat gambar/diagram yang menjadi patokan soal tersebut, WAJIB tautkan gambar utamanya.
+   - ABAIKAN logo sekolah/instansi (kop surat), header/footer halaman, watermark, ikon dekoratif kecil, dan JANGAN pernah mengambil screenshot satu halaman penuh.
+   - Jika pada teks dokumen Word (.docx/.doc) atau hasil parsing terdapat penanda gambar tertanam [[GAMBAR_FILE:img-1 | ...]] yang benar-benar merupakan gambar utama soal tersebut, isi "image_ref" HANYA dengan ID murninya (mis. "img-1") lalu HAPUS seluruh tag [[GAMBAR_FILE:...]] dari teks soal.
+   - Jika membaca dokumen PDF secara visual dan soal memiliki gambar utama (baik foto/raster maupun diagram vektor), WAJIB isi:
      * "image_note": deskripsi singkat gambar utama tersebut.
      * "image_page": nomor halaman PDF (mulai dari 1).
-     * "image_box": koordinat kotak pembatas ketat [ymin, xmin, ymax, xmax] dalam skala 0 sampai 1000 yang melingkupi HANYA gambar/diagram utamanya saja (tanpa teks soal maupun margin halaman).
-4. Tetapkan poin ("points") sesuai bobot di dokumen, atau nilai wajar (mis. 10 untuk pilihan ganda/isian/menjodohkan, 20 untuk esai).
+     * "image_box": koordinat kotak pembatas KETAT [ymin, xmin, ymax, xmax] dalam skala 0..1000 yang melingkupi HANYA gambar/diagram utamanya saja (tanpa teks soal, tanpa pilihan jawaban, dan tanpa margin halaman; DILARANG mengisi [0,0,1000,1000]).
+   - Jika soal tidak membutuhkan atau tidak memiliki gambar utama, biarkan "image_ref", "image_page", dan "image_box" kosong.
+4. ATURAN BOBOT POIN TOTAL 100 (BILANGAN BULAT):
+   - Seluruh soal dalam satu kuis WAJIB memiliki total penjumlahan poin persis 100.
+   - Poin setiap soal harus berupa BILANGAN BULAT (tanpa desimal/pecahan).
+   - Berikan poin lebih tinggi (mis. 15, 20, 25) untuk soal yang tingkat kesulitannya tinggi (kompleks, penalaran, esai, hitungan bertingkat), dan poin lebih rendah (mis. 5, 10) untuk soal yang mudah atau langsung. Pastikan jumlah total seluruh soal tepat 100 poin.
 5. Gunakan Bahasa Indonesia yang jelas dan rapi.
 `;
 
@@ -445,16 +565,16 @@ ATURAN PEMETAAN MODEL TES & FORMAT:
             matching_rows: Array.isArray(q.matching_rows) ? q.matching_rows.map((r) => String(r)) : [],
             matching_columns: Array.isArray(q.matching_columns) ? q.matching_columns.map((c) => String(c)) : [],
             correct_answer: String(q.correct_answer || ''),
-            points: typeof q.points === 'number' ? q.points : 10,
-            image_ref: typeof q.image_ref === 'string' && q.image_ref ? q.image_ref : undefined,
+            points: typeof q.points === 'number' && Number.isFinite(q.points) ? Math.max(1, Math.round(q.points)) : 10,
+            image_ref: sanitizeImageRef(q.image_ref),
             image_note: typeof q.image_note === 'string' && q.image_note ? q.image_note : undefined,
-            image_page: typeof q.image_page === 'number' ? q.image_page : undefined,
-            image_box:
-              Array.isArray(q.image_box) && q.image_box.length === 4
-                ? q.image_box.map((n) => Number(n))
-                : undefined,
+            image_page: typeof q.image_page === 'number' && q.image_page >= 1 ? Math.round(q.image_page) : undefined,
+            image_box: sanitizeImageBox(q.image_box),
           }))
         : [];
+
+      // Terapkan aturan ketat: seluruh soal total poinnya persis 100, berupa bilangan bulat, dan poin lebih tinggi untuk soal lebih sulit
+      const normalizedQuestions = distribute100Points(questions);
 
       return res.json({
         sourceMode: parsed.sourceMode === 'extracted' ? 'extracted' : 'generated',
@@ -467,7 +587,7 @@ ATURAN PEMETAAN MODEL TES & FORMAT:
           show_score: Boolean(parsed.settings?.show_score ?? true),
           default_points: Number(parsed.settings?.default_points) || 10,
         },
-        questions,
+        questions: normalizedQuestions,
       });
     } catch (error: unknown) {
       console.error('Error in /api/generate-quiz:', error);

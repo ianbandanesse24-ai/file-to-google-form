@@ -1,6 +1,6 @@
 {
-  "name": "File to Google Form",
-  "description": "Convert exam packages and question papers into Google Apps Script and Google Form quizzes instantly with AI parsing.",
+  "name": "SMART DOC",
+  "description": "SMART DOC — Intelligent document reader & Google Apps Script quiz generator with automatic figure detection and weighted scoring.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

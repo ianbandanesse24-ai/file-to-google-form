@@ -25,14 +25,22 @@ interface PdfTextItem {
 interface PdfLine {
   y: number;
   minX: number;
+  maxX: number;
   fontSize: number;
   text: string;
-  cells: string[]; // terisi bila baris memiliki kolom tabel yang jelas
+  cells: string[];
 }
 
 interface ExtractedPdfImage {
   y: number;
   imageRun: ImageRun;
+}
+
+interface Box2D {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
 }
 
 function cleanPdfText(raw: string): string {
@@ -66,17 +74,16 @@ function groupPdfItemsIntoLines(items: PdfTextItem[]): PdfLine[] {
     }
   }
 
-  // Urutkan dari atas ke bawah (Y terbesar -> terkecil)
   rows.sort((a, b) => b.y - a.y);
 
   return rows
     .map((row) => {
       row.parts.sort((a, b) => a.x - b.x);
       const minX = row.parts[0]?.x ?? 0;
+      let maxX = minX;
       const avgFontSize =
         row.parts.reduce((acc, p) => acc + p.fontSize, 0) / Math.max(1, row.parts.length);
 
-      // Gabungkan kata/fragmen sambil mendeteksi pemisahan kolom tabel (gap horizontal lebar)
       const cells: string[] = [];
       let currentCell = '';
       let joinedText = '';
@@ -95,12 +102,14 @@ function groupPdfItemsIntoLines(items: PdfTextItem[]): PdfLine[] {
           joinedText += spacer + part.text;
         }
         prevEnd = Math.max(prevEnd, part.x + part.w);
+        maxX = Math.max(maxX, part.x + part.w);
       }
       if (currentCell.trim()) cells.push(cleanPdfText(currentCell));
 
       return {
         y: row.y,
         minX,
+        maxX,
         fontSize: avgFontSize,
         text: cleanPdfText(joinedText),
         cells: cells.length >= 2 ? cells : [],
@@ -113,6 +122,58 @@ function isNewStructuralLine(text: string): boolean {
   return /^(?:\d{1,3}[.)]\s+|[A-Ea-e][.)]\s+|[•◦▪\-–—*]\s+|Soal\s+\d+|Nomor\s+\d+|Bagian\s+[IVX0-9]+|BAB\s+[IVX0-9]+|Petunjuk\b|Kunci\b|Jawaban\b)/i.test(
     text
   );
+}
+
+// Pangkas tepi putih berlebih pada gambar hasil crop sehingga hanya gambar utama yang tampil rapat
+function trimCanvasWhitespace(sourceCanvas: HTMLCanvasElement, marginPx = 6): HTMLCanvasElement {
+  const w = sourceCanvas.width;
+  const h = sourceCanvas.height;
+  const ctx = sourceCanvas.getContext('2d');
+  if (!ctx || w < 10 || h < 10) return sourceCanvas;
+
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let top = h;
+  let left = w;
+  let bottom = 0;
+  let right = 0;
+  let foundInk = false;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const a = data[idx + 3];
+      if (a > 15 && (r < 245 || g < 245 || b < 245)) {
+        foundInk = true;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+        if (x < left) left = x;
+        if (x > right) right = x;
+      }
+    }
+  }
+
+  if (!foundInk || bottom <= top || right <= left) return sourceCanvas;
+
+  const sx = Math.max(0, left - marginPx);
+  const sy = Math.max(0, top - marginPx);
+  const sw = Math.min(w - sx, right - left + 1 + marginPx * 2);
+  const sh = Math.min(h - sy, bottom - top + 1 + marginPx * 2);
+
+  if (sw < 16 || sh < 16) return sourceCanvas;
+
+  const trimmed = document.createElement('canvas');
+  trimmed.width = sw;
+  trimmed.height = sh;
+  const tCtx = trimmed.getContext('2d');
+  if (!tCtx) return sourceCanvas;
+
+  tCtx.fillStyle = '#FFFFFF';
+  tCtx.fillRect(0, 0, sw, sh);
+  tCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+  return trimmed;
 }
 
 function pdfImageDataToDataUrl(imgData: {
@@ -171,12 +232,11 @@ function pdfImageDataToDataUrl(imgData: {
     return null;
   }
 
-  // Abaikan gambar polos/kosong (satu warna) seperti kotak latar atau spacer putih
   const sample = ctx.getImageData(0, 0, width, height).data;
   const step = Math.max(1, Math.floor((width * height) / 400));
-  let firstR = sample[0];
-  let firstG = sample[1];
-  let firstB = sample[2];
+  const firstR = sample[0];
+  const firstG = sample[1];
+  const firstB = sample[2];
   let hasVariation = false;
   for (let p = 0; p < width * height; p += step) {
     const idx = p * 4;
@@ -194,32 +254,126 @@ function pdfImageDataToDataUrl(imgData: {
   return canvas.toDataURL('image/png');
 }
 
-// Ekstrak HANYA gambar XObject tertanam asli dari halaman PDF (bukan screenshot seluruh halaman)
-async function extractEmbeddedImagesOnPage(
+function transformBox(ctm: number[], b: [number, number, number, number]): Box2D {
+  const corners: Array<[number, number]> = [
+    [b[0], b[1]],
+    [b[2], b[1]],
+    [b[0], b[3]],
+    [b[2], b[3]],
+  ];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const [cx, cy] of corners) {
+    const tx = ctm[0] * cx + ctm[2] * cy + ctm[4];
+    const ty = ctm[1] * cx + ctm[3] * cy + ctm[5];
+    if (tx < minX) minX = tx;
+    if (ty < minY) minY = ty;
+    if (tx > maxX) maxX = tx;
+    if (ty > maxY) maxY = ty;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function clusterVectorBoxes(rawBoxes: Box2D[], pageW: number, pageH: number): Box2D[] {
+  // Gabungkan path vektor yang saling berdekatan (jarak <= 18pt) menjadi kandidat diagram/gambar vektor
+  const pad = 18;
+  const clusters: Box2D[] = [];
+
+  for (const box of rawBoxes) {
+    const bw = box.maxX - box.minX;
+    const bh = box.maxY - box.minY;
+    if (bw <= 0 || bh <= 0) continue;
+    // Abaikan bingkai halaman penuh atau garis tepi sangat panjang
+    if (bw >= pageW * 0.88 && bh >= pageH * 0.85) continue;
+
+    let merged = false;
+    for (let i = 0; i < clusters.length; i++) {
+      const c = clusters[i];
+      if (
+        box.minX <= c.maxX + pad &&
+        box.maxX >= c.minX - pad &&
+        box.minY <= c.maxY + pad &&
+        box.maxY >= c.minY - pad
+      ) {
+        c.minX = Math.min(c.minX, box.minX);
+        c.minY = Math.min(c.minY, box.minY);
+        c.maxX = Math.max(c.maxX, box.maxX);
+        c.maxY = Math.max(c.maxY, box.maxY);
+        merged = true;
+        break;
+      }
+    }
+    if (!merged) {
+      clusters.push({ ...box });
+    }
+  }
+
+  // Lakukan 1 kali merge pass lagi agar sub-klaster yang tersambung ikut menyatu
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < clusters.length; i++) {
+      for (let j = i + 1; j < clusters.length; j++) {
+        const a = clusters[i];
+        const b = clusters[j];
+        if (
+          b.minX <= a.maxX + pad &&
+          b.maxX >= a.minX - pad &&
+          b.minY <= a.maxY + pad &&
+          b.maxY >= a.minY - pad
+        ) {
+          a.minX = Math.min(a.minX, b.minX);
+          a.minY = Math.min(a.minY, b.minY);
+          a.maxX = Math.max(a.maxX, b.maxX);
+          a.maxY = Math.max(a.maxY, b.maxY);
+          clusters.splice(j, 1);
+          changed = true;
+          break;
+        }
+      }
+      if (changed) break;
+    }
+  }
+
+  return clusters.filter((c) => {
+    const w = c.maxX - c.minX;
+    const h = c.maxY - c.minY;
+    // Harus cukup besar sebagai diagram/gambar, tapi BUKAN satu halaman penuh
+    return w >= 52 && h >= 44 && !(w >= pageW * 0.84 && h >= pageH * 0.72);
+  });
+}
+
+// Ekstrak gambar utama dari halaman PDF: (1) XObject raster tertanam + (2) klaster diagram vektor terisolasi (bukan screenshot halaman)
+async function extractMainFiguresOnPage(
   page: PDFPageProxy,
   pageNum: number,
   pageWidth: number,
   pageHeight: number,
+  lines: PdfLine[],
   startImageCounter: number
 ): Promise<ExtractedPdfImage[]> {
   const opList = await page.getOperatorList();
-  // Render diam-diam di kanvas kecil hanya agar semua page.objs terdekode oleh pdf.js
+
+  // Render diam-diam di kanvas kecil agar semua XObject terdekode
   const hiddenCanvas = document.createElement('canvas');
-  hiddenCanvas.width = 10;
-  hiddenCanvas.height = 10;
+  const tinyViewport = page.getViewport({ scale: 0.12 });
+  hiddenCanvas.width = Math.max(1, Math.round(tinyViewport.width));
+  hiddenCanvas.height = Math.max(1, Math.round(tinyViewport.height));
   const hiddenCtx = hiddenCanvas.getContext('2d');
   if (hiddenCtx) {
     try {
-      const tinyViewport = page.getViewport({ scale: 0.1 });
-      hiddenCanvas.width = Math.max(1, Math.round(tinyViewport.width));
-      hiddenCanvas.height = Math.max(1, Math.round(tinyViewport.height));
       await page.render({ canvas: hiddenCanvas, canvasContext: hiddenCtx, viewport: tinyViewport }).promise;
     } catch {
-      // Lanjutkan mencoba ambil objek gambar yang sudah termuat
+      // Lanjutkan
     }
   }
 
   const results: ExtractedPdfImage[] = [];
+  const rasterBoxes: Box2D[] = [];
+  const vectorRawBoxes: Box2D[] = [];
   const seenObjIds = new Set<string>();
   let ctm: number[] = [1, 0, 0, 1, 0, 0];
   const stack: number[][] = [];
@@ -233,15 +387,32 @@ async function extractEmbeddedImagesOnPage(
       stack.push([...ctm]);
     } else if (fn === OPS.restore) {
       ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+    } else if (fn === OPS.paintFormXObjectBegin) {
+      stack.push([...ctm]);
+      if (Array.isArray(args?.[0]) && args[0].length >= 6) {
+        ctm = Util.transform(ctm, args[0] as number[]);
+      }
+    } else if (fn === OPS.paintFormXObjectEnd) {
+      ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
     } else if (fn === OPS.transform && Array.isArray(args) && args.length >= 6) {
       ctm = Util.transform(ctm, args as number[]);
+    } else if (fn === OPS.constructPath && Array.isArray(args) && Array.isArray(args[2]) && args[2].length === 4) {
+      const mm = args[2] as [number, number, number, number];
+      if (Number.isFinite(mm[0]) && Number.isFinite(mm[1]) && Number.isFinite(mm[2]) && Number.isFinite(mm[3])) {
+        const box = transformBox(ctm, mm);
+        const bw = box.maxX - box.minX;
+        const bh = box.maxY - box.minY;
+        if (bw > 4 || bh > 4) {
+          vectorRawBoxes.push(box);
+        }
+      }
     } else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) {
       const dispW = Math.hypot(ctm[0], ctm[1]);
       const dispH = Math.hypot(ctm[2], ctm[3]);
 
-      // Lewati gambar latar/scan seukuran satu halaman penuh atau garis tipis/dekorasi kecil
-      if (dispW < 24 || dispH < 24) continue;
-      if (dispW >= pageWidth * 0.88 && dispH >= pageHeight * 0.88) continue;
+      if (dispW < 28 || dispH < 28) continue;
+      // Tolak gambar latar/scan seukuran halaman penuh
+      if (dispW >= pageWidth * 0.85 && dispH >= pageHeight * 0.8) continue;
 
       let imgData: {
         bitmap?: ImageBitmap;
@@ -260,6 +431,8 @@ async function extractEmbeddedImagesOnPage(
         try {
           if (page.objs.has(objId)) {
             imgData = page.objs.get(objId);
+          } else if (page.commonObjs.has(objId)) {
+            imgData = page.commonObjs.get(objId);
           }
         } catch {
           imgData = null;
@@ -271,9 +444,11 @@ async function extractEmbeddedImagesOnPage(
       if (!dataUrl) continue;
 
       counter++;
-      const topY = ctm[5] + dispH;
+      const imgBox = transformBox(ctm, [0, 0, 1, 1]);
+      rasterBoxes.push(imgBox);
+
       results.push({
-        y: topY,
+        y: imgBox.maxY,
         imageRun: {
           type: 'image',
           id: `img-${counter}`,
@@ -282,19 +457,100 @@ async function extractEmbeddedImagesOnPage(
           fileName: `Gambar_Hal${pageNum}_${results.length + 1}.png`,
           widthPx: Math.min(620, Math.max(48, Math.round((dispW * 96) / 72))),
           heightPx: Math.max(36, Math.round((dispH * 96) / 72)),
-          alt: `Gambar halaman ${pageNum} (${imgData.width}×${imgData.height})`,
+          alt: `Gambar tertanam halaman ${pageNum} (${imgData.width}×${imgData.height})`,
           isLegacyVector: false,
         },
       });
     }
   }
 
-  // Urutkan gambar dari atas ke bawah halaman
+  // Cek klaster diagram vektor (misalnya bangun geometri, grafik koordinat, rangkaian) yang tidak berupa XObject raster
+  const vectorClusters = clusterVectorBoxes(vectorRawBoxes, pageWidth, pageHeight).filter((vc) => {
+    // Jangan duplikasi jika bertumpuk dengan raster image yang sudah diekstrak
+    const overlapsRaster = rasterBoxes.some(
+      (rb) =>
+        vc.minX < rb.maxX &&
+        vc.maxX > rb.minX &&
+        vc.minY < rb.maxY &&
+        vc.maxY > rb.minY
+    );
+    if (overlapsRaster) return false;
+
+    // Pastikan bukan sekadar kotak teks soal / tabel penuh teks (cek jumlah baris teks panjang di dalam area)
+    const longProseLinesInside = lines.filter(
+      (l) =>
+        l.y >= vc.minY - 4 &&
+        l.y <= vc.maxY + 4 &&
+        l.minX >= vc.minX - 12 &&
+        l.maxX <= vc.maxX + 12 &&
+        l.text.length > 38
+    );
+    return longProseLinesInside.length <= 1;
+  });
+
+  if (vectorClusters.length > 0) {
+    const scale = 2.0;
+    const viewport = page.getViewport({ scale });
+    const fullCanvas = document.createElement('canvas');
+    fullCanvas.width = Math.round(viewport.width);
+    fullCanvas.height = Math.round(viewport.height);
+    const fullCtx = fullCanvas.getContext('2d');
+
+    if (fullCtx) {
+      await page.render({ canvas: fullCanvas, canvasContext: fullCtx, viewport }).promise;
+
+      for (const vc of vectorClusters) {
+        const padPt = 10;
+        const x0 = Math.max(0, vc.minX - padPt);
+        const y0 = Math.max(0, vc.minY - padPt);
+        const x1 = Math.min(pageWidth, vc.maxX + padPt);
+        const y1 = Math.min(pageHeight, vc.maxY + padPt);
+
+        // Konversi koordinat PDF (origin bawah-kiri) ke koordinat viewport Canvas
+        const [vx0, vy0] = viewport.convertToViewportPoint(x0, y0);
+        const [vx1, vy1] = viewport.convertToViewportPoint(x1, y1);
+        const sx = Math.max(0, Math.floor(Math.min(vx0, vx1)));
+        const sy = Math.max(0, Math.floor(Math.min(vy0, vy1)));
+        const sw = Math.min(fullCanvas.width - sx, Math.ceil(Math.abs(vx1 - vx0)));
+        const sh = Math.min(fullCanvas.height - sy, Math.ceil(Math.abs(vy1 - vy0)));
+
+        if (sw < 40 || sh < 40) continue;
+
+        const cropCanvas = document.createElement('canvas');
+        cropCanvas.width = sw;
+        cropCanvas.height = sh;
+        const cropCtx = cropCanvas.getContext('2d');
+        if (!cropCtx) continue;
+
+        cropCtx.fillStyle = '#FFFFFF';
+        cropCtx.fillRect(0, 0, sw, sh);
+        cropCtx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+        const trimmed = trimCanvasWhitespace(cropCanvas, 6);
+        counter++;
+        results.push({
+          y: vc.maxY,
+          imageRun: {
+            type: 'image',
+            id: `img-${counter}`,
+            src: trimmed.toDataURL('image/png'),
+            mimeType: 'image/png',
+            fileName: `Diagram_Hal${pageNum}_${results.length + 1}.png`,
+            widthPx: Math.min(600, Math.round(trimmed.width / scale)),
+            heightPx: Math.round(trimmed.height / scale),
+            alt: `Diagram halaman ${pageNum}`,
+            isLegacyVector: false,
+          },
+        });
+      }
+    }
+  }
+
   results.sort((a, b) => b.y - a.y);
   return results;
 }
 
-// Potong HANYA area diagram/gambar [ymin, xmin, ymax, xmax] (0..1000) dari halaman PDF tertentu
+// Potong HANYA area diagram/gambar utama [ymin, xmin, ymax, xmax] (0..1000) dari halaman PDF tertentu
 export async function cropPdfRegionToPng(
   pdfBase64: string,
   pageNumber: number,
@@ -317,13 +573,18 @@ export async function cropPdfRegionToPng(
     const ymax = Math.max(ymin + 15, Math.min(1000, ymaxRaw));
     const xmax = Math.max(xmin + 15, Math.min(1000, xmaxRaw));
 
-    // Tolak bounding box jika hampir satu halaman penuh (bukan gambar spesifik)
-    if (ymax - ymin > 860 && xmax - xmin > 860) {
+    const heightSpan = ymax - ymin;
+    const widthSpan = xmax - xmin;
+    const areaFraction = (heightSpan * widthSpan) / 1_000_000;
+
+    // Tolak bounding box jika hampir satu halaman penuh (bukan gambar utama soal)
+    if ((heightSpan > 800 && widthSpan > 800) || areaFraction > 0.65) {
       return null;
     }
 
     const page = await pdf.getPage(pageNumber);
-    const viewport = page.getViewport({ scale: 2.0 });
+    const scale = 2.0;
+    const viewport = page.getViewport({ scale });
 
     const fullCanvas = document.createElement('canvas');
     fullCanvas.width = Math.round(viewport.width);
@@ -357,10 +618,12 @@ export async function cropPdfRegionToPng(
     cropCtx.fillRect(0, 0, sw, sh);
     cropCtx.drawImage(fullCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
 
+    const trimmed = trimCanvasWhitespace(cropCanvas, 6);
+
     return {
-      dataUrl: cropCanvas.toDataURL('image/png'),
-      widthPx: Math.round(sw / 2),
-      heightPx: Math.round(sh / 2),
+      dataUrl: trimmed.toDataURL('image/png'),
+      widthPx: Math.round(trimmed.width / scale),
+      heightPx: Math.round(trimmed.height / scale),
     };
   } catch {
     return null;
@@ -400,7 +663,6 @@ export async function parsePdfBuffer(
     runs: [{ type: 'text', text: fileName.replace(/\.pdf$/i, ''), bold: true }],
   });
 
-  // Hitung font dasar dokumen dari halaman pertama
   const firstPage = await pdf.getPage(1);
   const firstText = await firstPage.getTextContent();
   const firstLines = groupPdfItemsIntoLines(firstText.items as PdfTextItem[]);
@@ -411,7 +673,7 @@ export async function parsePdfBuffer(
     const pct = 15 + Math.round((pageNum / numPages) * 80);
     onProgress?.({
       percent: Math.min(95, pct),
-      stage: `Menata teks & mengekstrak gambar halaman ${pageNum} dari ${numPages}...`,
+      stage: `Menata teks & mengekstrak gambar utama halaman ${pageNum} dari ${numPages}...`,
     });
 
     const page = await pdf.getPage(pageNum);
@@ -428,13 +690,18 @@ export async function parsePdfBuffer(
       });
     }
 
-    const [textContent, pageImages] = await Promise.all([
-      page.getTextContent(),
-      extractEmbeddedImagesOnPage(page, pageNum, viewport.width, viewport.height, imageCounter),
-    ]);
+    const textContent = await page.getTextContent();
+    const lines = groupPdfItemsIntoLines(textContent.items as PdfTextItem[]);
+    const pageImages = await extractMainFiguresOnPage(
+      page,
+      pageNum,
+      viewport.width,
+      viewport.height,
+      lines,
+      imageCounter
+    );
     imageCounter += pageImages.length;
 
-    const lines = groupPdfItemsIntoLines(textContent.items as PdfTextItem[]);
     let imgCursor = 0;
     let pendingParagraphLines: string[] = [];
     let lastLineY: number | null = null;
@@ -482,7 +749,6 @@ export async function parsePdfBuffer(
       pendingParagraphLines = [];
       if (!joined) return;
 
-      // Cek apakah diawali nomor daftar atau poin
       const orderedMatch = joined.match(/^(\d{1,3}[.)]|[A-Ea-e][.)])\s+(.*)$/);
       const bulletMatch = joined.match(/^([•◦▪\-–—*])\s+(.*)$/);
 
@@ -515,12 +781,10 @@ export async function parsePdfBuffer(
       }
     };
 
-    // Kelompokkan baris tabel berurutan bila ada
     let i = 0;
     while (i < lines.length) {
       const line = lines[i];
 
-      // Sisipkan gambar tertanam asli yang posisinya berada di atas baris ini
       while (imgCursor < pageImages.length && pageImages[imgCursor].y >= line.y - 8) {
         flushParagraph();
         blockCounter++;
@@ -533,8 +797,10 @@ export async function parsePdfBuffer(
         imgCursor++;
       }
 
-      // Deteksi baris tabel (minimal 2 baris berturut-turut berkolom atau 3+ kolom pada satu baris)
-      if (line.cells.length >= 2 && (line.cells.length >= 3 || (i + 1 < lines.length && lines[i + 1].cells.length >= 2))) {
+      if (
+        line.cells.length >= 2 &&
+        (line.cells.length >= 3 || (i + 1 < lines.length && lines[i + 1].cells.length >= 2))
+      ) {
         flushParagraph();
         const tableRows: TableCell[][] = [];
         while (i < lines.length && lines[i].cells.length >= 2) {
@@ -563,7 +829,6 @@ export async function parsePdfBuffer(
         continue;
       }
 
-      // Deteksi heading berdasarkan ukuran font yang lebih besar dari body
       const isHeading =
         line.fontSize >= bodyFontSize * 1.18 &&
         line.text.length <= 120 &&
@@ -602,7 +867,6 @@ export async function parsePdfBuffer(
 
     flushParagraph();
 
-    // Sisa gambar tertanam di bagian bawah halaman
     while (imgCursor < pageImages.length) {
       blockCounter++;
       blocks.push({

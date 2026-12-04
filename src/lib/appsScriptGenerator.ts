@@ -28,7 +28,8 @@ export function serializeDocumentForQuiz(doc: ParsedDocument): {
             src: r.src,
             mimeType: r.mimeType,
           });
-          return ` [[GAMBAR_FILE:${r.id}]] `;
+          const dimLabel = r.widthPx && r.heightPx ? `${r.widthPx}x${r.heightPx}px` : 'ukuran-asli';
+          return ` [[GAMBAR_FILE:${r.id} | ${dimLabel} | ${r.alt || r.fileName}]] `;
         }
         return '';
       })
@@ -100,6 +101,113 @@ export function collectImagesFromDocument(doc: ParsedDocument): Map<string, Imag
   return map;
 }
 
+const VISUAL_CUE_REGEX =
+  /\b(gambar|diagram|grafik|kurva|bagan|sketsa|ilustrasi|rangkaian|bangun|kubus|balok|prisma|limas|tabung|kerucut|bola|segitiga|lingkaran|trapesium|jajar\s*genjang|belah\s*ketupat|layang|koordinat|vektor|peta|denah|foto|perhatikan\s+(?:berikut|di\s+atas|di\s+bawah|di\s+samping))\b/i;
+
+export function hasVisualFigureCue(questionText: string): boolean {
+  return VISUAL_CUE_REGEX.test(questionText || '');
+}
+
+function isLikelyLogoOrKop(img: ImageRun, indexInDoc: number): boolean {
+  const label = `${img.fileName} ${img.alt}`.toLowerCase();
+  if (/\b(logo|kop|header|footer|watermark|stempel|ttd|icon)\b/i.test(label)) {
+    return true;
+  }
+  if (
+    indexInDoc === 0 &&
+    typeof img.widthPx === 'number' &&
+    typeof img.heightPx === 'number' &&
+    img.widthPx < 105 &&
+    img.heightPx < 105
+  ) {
+    return true;
+  }
+  return false;
+}
+
+// Deteksi & tautkan otomatis gambar utama dokumen yang berada di dekat soal yang merujuk gambar/diagram
+export function autoLinkDocumentImagesToQuestions(
+  questions: QuizQuestion[],
+  serializedText: string,
+  docImages: Map<string, ImageRun>
+): QuizQuestion[] {
+  if (docImages.size === 0 || questions.length === 0) return questions;
+
+  const markerRegex = /\[\[GAMBAR_FILE:(img-[a-zA-Z0-9_-]+)(?:\s*\|[^\]]*)?\]\]/g;
+  const markers: Array<{ id: string; start: number; end: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = markerRegex.exec(serializedText)) !== null) {
+    markers.push({ id: m[1], start: m.index, end: m.index + m[0].length });
+  }
+
+  const usedIds = new Set<string>();
+  for (const q of questions) {
+    if (q.image_ref && docImages.has(q.image_ref)) {
+      usedIds.add(q.image_ref);
+    }
+  }
+
+  const normalizedDoc = serializedText.toLowerCase();
+
+  return questions.map((q) => {
+    if (q.image_ref && docImages.has(q.image_ref)) return q;
+    const needsFigure = hasVisualFigureCue(q.question_text) || Boolean(q.image_note);
+    if (!needsFigure) return q;
+
+    const cleanWords = q.question_text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(' ')
+      .filter((w) => w.length >= 3)
+      .slice(0, 5);
+
+    let qPos = -1;
+    if (cleanWords.length >= 2) {
+      const anchor = cleanWords.slice(0, 3).join(' ');
+      const idx = normalizedDoc.indexOf(anchor);
+      if (idx >= 0) qPos = idx;
+      if (qPos < 0) {
+        const firstWordIdx = normalizedDoc.indexOf(`${q.number}. ${cleanWords[0]}`);
+        if (firstWordIdx >= 0) qPos = firstWordIdx;
+      }
+    }
+
+    if (qPos >= 0) {
+      let bestId: string | null = null;
+      let bestDist = Infinity;
+      markers.forEach((mk, mkIdx) => {
+        if (usedIds.has(mk.id)) return;
+        const img = docImages.get(mk.id);
+        if (!img || !img.src || isLikelyLogoOrKop(img, mkIdx)) return;
+
+        const dist =
+          mk.end <= qPos
+            ? qPos - mk.end
+            : mk.start >= qPos
+              ? mk.start - qPos
+              : 0;
+        if (dist <= 380 && dist < bestDist) {
+          bestDist = dist;
+          bestId = mk.id;
+        }
+      });
+
+      if (bestId) {
+        usedIds.add(bestId);
+        return {
+          ...q,
+          image_ref: bestId,
+          image_note: q.image_note || docImages.get(bestId)?.alt || `Gambar utama Soal #${q.number}`,
+        };
+      }
+    }
+
+    return q;
+  });
+}
+
 function gsString(str: string): string {
   return JSON.stringify(str ?? '');
 }
@@ -164,7 +272,7 @@ export function generateAppsScriptCode(
         ['image/png', 'image/jpeg', 'image/jpg', 'image/gif'].includes(img.mimeType.toLowerCase())
       ) {
         const base64Part = img.src.includes(',') ? img.src.split(',')[1] : img.src;
-        if (base64Part.length <= 180000) {
+        if (base64Part.length <= 750000) {
           const safeMime = img.mimeType === 'image/jpg' ? 'image/jpeg' : img.mimeType;
           lines.push(`  (function() {`);
           lines.push(`    var imgBytes = Utilities.base64Decode(${gsString(base64Part)});`);

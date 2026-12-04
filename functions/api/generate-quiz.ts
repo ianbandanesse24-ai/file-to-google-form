@@ -1,4 +1,5 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { distribute100Points } from '../../src/lib/pointDistributor';
 
 interface Env {
   GEMINI_API_KEY?: string;
@@ -43,8 +44,15 @@ export async function onRequestPost(context: { request: Request; env: Env }) {
     const promptHeader = `
 Konversi dokumen berikut menjadi kuis Google Form tanpa LaTeX (pakai simbol Unicode rapi: x², √x, π, Δ, ∫, ±, ≤, ≥, ≠, →).
 Tipe valid: multiple_choice, short_answer, matching, essay, true_false.
-Jika ada [[GAMBAR_FILE:img-...]] relevan dengan soal, isi image_ref dan hapus tag dari teks soal.
-Jika membaca PDF dan soal memiliki diagram/ilustrasi, JANGAN pakai screenshot satu halaman penuh; berikan image_page (mulai 1) dan image_box [ymin, xmin, ymax, xmax] (0-1000) yang melingkupi HANYA gambar utamanya saja.
+ATURAN DETEKSI GAMBAR UTAMA OTOMATIS (BUKAN SCREENSHOT HALAMAN PENUH):
+- Periksa secara otomatis setiap soal: jika teks soal memuat petunjuk visual ("perhatikan gambar", "diagram", "grafik", "bangun", "rangkaian", dll.) atau secara visual ada gambar patokan soal, WAJIB tautkan gambar utamanya.
+- Abaikan kop surat/logo instansi, header/footer, watermark, dan jangan pernah mengambil screenshot halaman penuh.
+- Jika ada penanda [[GAMBAR_FILE:img-X | ...]] yang merupakan gambar utama soal, isi image_ref HANYA dengan ID murninya (mis. "img-1") lalu hapus tag dari teks soal.
+- Jika membaca PDF secara visual dan soal memiliki gambar/diagram/grafik utama sebagai patokan soal, WAJIB berikan image_page (mulai 1), image_note, dan image_box [ymin, xmin, ymax, xmax] (0-1000) yang melingkupi HANYA gambar utamanya saja (ketat tanpa teks soal, DILARANG [0,0,1000,1000]).
+ATURAN BOBOT POIN TOTAL 100 (BILANGAN BULAT):
+- Jumlah total seluruh soal WAJIB tepat 100 poin integer.
+- Poin setiap soal harus berupa BILANGAN BULAT tanpa pecahan/desimal.
+- Soal yang tingkat kesulitannya lebih tinggi (kompleks, penalaran, esai, hitungan bertingkat) WAJIB diberikan poin lebih tinggi.
 ${modeInstruction}
 `;
 
@@ -124,28 +132,43 @@ ${modeInstruction}
           matching_columns: Array.isArray(q.matching_columns) ? q.matching_columns.map(String) : [],
           correct_answer: String(q.correct_answer || ''),
           points: typeof q.points === 'number' ? q.points : 10,
-          image_ref: typeof q.image_ref === 'string' && q.image_ref ? q.image_ref : undefined,
+          image_ref: (() => {
+            if (typeof q.image_ref !== 'string') return undefined;
+            const cleaned = q.image_ref.replace(/^\[\[GAMBAR_FILE:/i, '').replace(/\]\]$/g, '').split('|')[0].trim();
+            return /^img-[a-zA-Z0-9_-]+$/.test(cleaned) ? cleaned : undefined;
+          })(),
           image_note: typeof q.image_note === 'string' && q.image_note ? q.image_note : undefined,
-          image_page: typeof q.image_page === 'number' ? q.image_page : undefined,
-          image_box:
-            Array.isArray(q.image_box) && q.image_box.length === 4
-              ? q.image_box.map((n) => Number(n))
-              : undefined,
+          image_page: typeof q.image_page === 'number' && q.image_page >= 1 ? Math.round(q.image_page) : undefined,
+          image_box: (() => {
+            if (!Array.isArray(q.image_box) || q.image_box.length !== 4) return undefined;
+            const nums = q.image_box.map((n) => Math.round(Number(n)));
+            if (nums.some((n) => !Number.isFinite(n))) return undefined;
+            const ymin = Math.max(0, Math.min(990, nums[0]));
+            const xmin = Math.max(0, Math.min(990, nums[1]));
+            const ymax = Math.max(ymin + 15, Math.min(1000, nums[2]));
+            const xmax = Math.max(xmin + 15, Math.min(1000, nums[3]));
+            const hSpan = ymax - ymin;
+            const wSpan = xmax - xmin;
+            if ((hSpan > 800 && wSpan > 800) || (hSpan * wSpan) / 1_000_000 > 0.65) return undefined;
+            return [ymin, xmin, ymax, xmax];
+          })(),
         }))
       : [];
+
+    const normalizedQuestions = distribute100Points(questions);
 
     return Response.json({
       sourceMode: parsed.sourceMode === 'extracted' ? 'extracted' : 'generated',
       summaryNote: typeof parsed.summaryNote === 'string' ? parsed.summaryNote : '',
       settings: {
         title: parsed.settings?.title || `Kuis — ${String(fileName || 'Dokumen').replace(/\.docx$/i, '')}`,
-        description: parsed.settings?.description || 'Kuis dari Word Math Reader.',
+        description: parsed.settings?.description || 'Kuis dari SMART DOC.',
         shuffle_questions: Boolean(parsed.settings?.shuffle_questions ?? false),
         limit_one_response: Boolean(parsed.settings?.limit_one_response ?? false),
         show_score: Boolean(parsed.settings?.show_score ?? true),
         default_points: Number(parsed.settings?.default_points) || 10,
       },
-      questions,
+      questions: normalizedQuestions,
     });
   } catch (error: unknown) {
     return Response.json(
