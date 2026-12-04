@@ -401,6 +401,25 @@ async function startServer() {
 
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
+  // Middleware CORS & preflight OPTIONS handler
+  app.use('/api', (req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization');
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(204);
+    }
+    next();
+  });
+
+  app.get('/api/analyze-math', (_req, res) => {
+    res.json({ ok: true, message: 'Endpoint /api/analyze-math siap menerima request POST.' });
+  });
+
+  app.get('/api/generate-quiz', (_req, res) => {
+    res.json({ ok: true, message: 'Endpoint /api/generate-quiz siap menerima request POST.' });
+  });
+
   app.post('/api/analyze-math', async (req, res) => {
     try {
       const { mode, latex, imageData, mimeType, context, task, pdfBase64, questionText, questionNumber } =

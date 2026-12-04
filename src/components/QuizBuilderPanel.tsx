@@ -227,10 +227,12 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
       }
 
       if (!res.ok) {
-        throw new Error(
+        const errorMsg =
           data?.error ||
-            `Gagal mendeteksi gambar utama soal (HTTP ${res.status}): ${rawText.slice(0, 160) || 'Koneksi terputus.'}`
-        );
+          (res.status === 405
+            ? 'Endpoint /api/analyze-math tidak mengizinkan metode POST pada host saat ini (HTTP 405). Pastikan server backend aktif.'
+            : `Gagal mendeteksi gambar utama soal (HTTP ${res.status}): ${rawText.slice(0, 160) || 'Koneksi terputus.'}`);
+        throw new Error(errorMsg);
       }
 
       if (!data) {
