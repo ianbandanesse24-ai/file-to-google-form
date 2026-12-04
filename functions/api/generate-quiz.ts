@@ -5,6 +5,113 @@ interface Env {
   GEMINI_API_KEY?: string;
 }
 
+function repairTruncatedJson(jsonStr: string): string | null {
+  let str = jsonStr.trim();
+  if (!str) return null;
+
+  let inString = false;
+  let escape = false;
+  const stack: string[] = [];
+
+  for (let i = 0; i < str.length; i++) {
+    const char = str[i];
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (char === '\\') {
+      escape = true;
+      continue;
+    }
+    if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (!inString) {
+      if (char === '{' || char === '[') {
+        stack.push(char);
+      } else if (char === '}' && stack[stack.length - 1] === '{') {
+        stack.pop();
+      } else if (char === ']' && stack[stack.length - 1] === '[') {
+        stack.pop();
+      }
+    }
+  }
+
+  if (inString) {
+    str += '"';
+  }
+
+  str = str.replace(/,\s*$/, '');
+  str = str.replace(/:\s*$/, ': null');
+
+  while (stack.length > 0) {
+    const last = stack.pop();
+    str = str.replace(/,\s*$/, '');
+    if (last === '{') {
+      str += '}';
+    } else if (last === '[') {
+      str += ']';
+    }
+  }
+
+  return str;
+}
+
+function extractCleanJson<T>(rawText: unknown, fallback: T): T {
+  if (typeof rawText !== 'string') return fallback;
+  let text = rawText.trim();
+  if (!text) return fallback;
+
+  text = text.replace(/^```(?:json|JSON)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+
+  try {
+    const res = JSON.parse(text);
+    if (res !== null && typeof res === 'object') return res as T;
+  } catch {
+    // continue
+  }
+
+  const firstBrace = text.indexOf('{');
+  const firstBracket = text.indexOf('[');
+  let startIdx = -1;
+  let isObject = true;
+
+  if (firstBrace !== -1 && (firstBracket === -1 || firstBrace < firstBracket)) {
+    startIdx = firstBrace;
+    isObject = true;
+  } else if (firstBracket !== -1) {
+    startIdx = firstBracket;
+    isObject = false;
+  }
+
+  if (startIdx !== -1) {
+    const candidate = text.slice(startIdx);
+    const lastEnd = isObject ? candidate.lastIndexOf('}') : candidate.lastIndexOf(']');
+    if (lastEnd !== -1 && lastEnd > 0) {
+      const sub = candidate.slice(0, lastEnd + 1);
+      try {
+        const res = JSON.parse(sub);
+        if (res !== null && typeof res === 'object') return res as T;
+      } catch {
+        // continue
+      }
+    }
+
+    const repaired = repairTruncatedJson(candidate);
+    if (repaired) {
+      try {
+        const res = JSON.parse(repaired);
+        if (res !== null && typeof res === 'object') return res as T;
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  return fallback;
+}
+
 export async function onRequestPost(context: { request: Request; env: Env }) {
   try {
     const body = (await context.request.json()) as Record<string, unknown>;
@@ -120,7 +227,12 @@ ${modeInstruction}
       },
     });
 
-    const parsed = JSON.parse((response.text || '{}').trim());
+    const parsed = extractCleanJson<{
+      sourceMode?: string;
+      summaryNote?: string;
+      settings?: Record<string, unknown>;
+      questions?: Array<Record<string, unknown>>;
+    }>(response.text, { settings: {}, questions: [] });
     const questions = Array.isArray(parsed.questions)
       ? parsed.questions.map((q: Record<string, unknown>, idx: number) => ({
           id: `q-${Date.now()}-${idx + 1}`,

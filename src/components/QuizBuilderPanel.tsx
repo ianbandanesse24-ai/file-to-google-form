@@ -112,9 +112,23 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
         }),
       });
 
-      const data = (await res.json()) as GeneratedQuiz & { error?: string };
+      const rawText = await res.text();
+      let data: (GeneratedQuiz & { error?: string }) | null = null;
+      try {
+        data = rawText ? (JSON.parse(rawText) as GeneratedQuiz & { error?: string }) : null;
+      } catch {
+        // Respon bukan format JSON
+      }
+
       if (!res.ok) {
-        throw new Error(data?.error || 'Gagal mengonversi dokumen menjadi kuis.');
+        throw new Error(
+          data?.error ||
+            `Gagal membuat kuis (HTTP ${res.status}): ${rawText.slice(0, 160) || 'Koneksi ke server terputus.'}`
+        );
+      }
+
+      if (!data) {
+        throw new Error('Respon server kosong atau tidak terbaca sebagai JSON.');
       }
 
       let processedQuestions = Array.isArray(data.questions) ? [...data.questions] : [];
@@ -198,16 +212,29 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
         }),
       });
 
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         found?: boolean;
         image_page?: number;
         image_box?: number[];
         image_note?: string;
         error?: string;
-      };
+      } | null = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        // Respon bukan format JSON
+      }
 
       if (!res.ok) {
-        throw new Error(data?.error || 'Gagal mendeteksi gambar utama soal.');
+        throw new Error(
+          data?.error ||
+            `Gagal mendeteksi gambar utama soal (HTTP ${res.status}): ${rawText.slice(0, 160) || 'Koneksi terputus.'}`
+        );
+      }
+
+      if (!data) {
+        throw new Error('Respon server kosong atau tidak terbaca sebagai JSON.');
       }
 
       if (!data.found || !data.image_page || !Array.isArray(data.image_box) || data.image_box.length !== 4) {

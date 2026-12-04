@@ -123,9 +123,23 @@ export const AiAnalysisModal: React.FC<AiAnalysisModalProps> = ({
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        // Respon bukan format JSON
+      }
+
       if (!res.ok) {
-        throw new Error(data?.error || 'Permintaan Analisis AI gagal.');
+        throw new Error(
+          data?.error ||
+            `Permintaan Analisis AI gagal (HTTP ${res.status}): ${rawText.slice(0, 160) || 'Koneksi ke server terputus.'}`
+        );
+      }
+
+      if (!data) {
+        throw new Error('Respon server kosong atau tidak terbaca sebagai JSON.');
       }
 
       if (target.kind === 'formula') {

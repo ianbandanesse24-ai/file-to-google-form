@@ -207,6 +207,119 @@ function sanitizeImageBox(raw: unknown): [number, number, number, number] | unde
   return [ymin, xmin, ymax, xmax];
 }
 
+function repairTruncatedJson(jsonStr: string): string | null {
+  let str = jsonStr.trim();
+  if (!str) return null;
+
+  let inString = false;
+  let escape = false;
+  const stack: string[] = [];
+
+  for (let i = 0; i < str.length; i++) {
+    const char = str[i];
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (char === '\\') {
+      escape = true;
+      continue;
+    }
+    if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (!inString) {
+      if (char === '{' || char === '[') {
+        stack.push(char);
+      } else if (char === '}' && stack[stack.length - 1] === '{') {
+        stack.pop();
+      } else if (char === ']' && stack[stack.length - 1] === '[') {
+        stack.pop();
+      }
+    }
+  }
+
+  if (inString) {
+    str += '"';
+  }
+
+  // Remove trailing dangling comma or colon
+  str = str.replace(/,\s*$/, '');
+  str = str.replace(/:\s*$/, ': null');
+
+  // Close unclosed brackets and braces
+  while (stack.length > 0) {
+    const last = stack.pop();
+    str = str.replace(/,\s*$/, '');
+    if (last === '{') {
+      str += '}';
+    } else if (last === '[') {
+      str += ']';
+    }
+  }
+
+  return str;
+}
+
+function extractCleanJson<T>(rawText: unknown, fallback: T): T {
+  if (typeof rawText !== 'string') return fallback;
+  let text = rawText.trim();
+  if (!text) return fallback;
+
+  // 1. Remove markdown fences (e.g. ```json ... ```)
+  text = text.replace(/^```(?:json|JSON)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+
+  // 2. Direct JSON parse attempt
+  try {
+    const res = JSON.parse(text);
+    if (res !== null && typeof res === 'object') return res as T;
+  } catch {
+    // continue to repair
+  }
+
+  // 3. Locate boundaries of object or array
+  const firstBrace = text.indexOf('{');
+  const firstBracket = text.indexOf('[');
+  let startIdx = -1;
+  let isObject = true;
+
+  if (firstBrace !== -1 && (firstBracket === -1 || firstBrace < firstBracket)) {
+    startIdx = firstBrace;
+    isObject = true;
+  } else if (firstBracket !== -1) {
+    startIdx = firstBracket;
+    isObject = false;
+  }
+
+  if (startIdx !== -1) {
+    const candidate = text.slice(startIdx);
+    const lastEnd = isObject ? candidate.lastIndexOf('}') : candidate.lastIndexOf(']');
+    if (lastEnd !== -1 && lastEnd > 0) {
+      const sub = candidate.slice(0, lastEnd + 1);
+      try {
+        const res = JSON.parse(sub);
+        if (res !== null && typeof res === 'object') return res as T;
+      } catch {
+        // continue to repair
+      }
+    }
+
+    // 4. Try repairing truncated JSON stream
+    const repaired = repairTruncatedJson(candidate);
+    if (repaired) {
+      try {
+        const res = JSON.parse(repaired);
+        if (res !== null && typeof res === 'object') return res as T;
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  return fallback;
+}
+
 async function callGeminiWithFallback(
   ai: GoogleGenAI,
   params: {
@@ -215,20 +328,23 @@ async function callGeminiWithFallback(
     jsonSchema?: Record<string, unknown>;
   }
 ) {
-  const attempts: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
+  const attempts: Array<{ model: string; thinkingConfig?: { thinkingLevel: ThinkingLevel } }> = [
+    { model: 'gemini-4-hydrogen', thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+    { model: 'gemini-4-hydrogen', thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+    { model: 'gemini-3.1-flash-lite', thinkingConfig: undefined },
   ];
 
   let lastError: unknown = null;
 
   for (let i = 0; i < attempts.length; i++) {
-    const { model, thinkingLevel } = attempts[i];
+    const { model, thinkingConfig } = attempts[i];
     try {
       const config: Record<string, unknown> = {
-        thinkingConfig: { thinkingLevel },
+        maxOutputTokens: 8192,
       };
+      if (thinkingConfig) {
+        config.thinkingConfig = thinkingConfig;
+      }
       if (params.systemInstruction) {
         config.systemInstruction = params.systemInstruction;
       }
@@ -242,6 +358,25 @@ async function callGeminiWithFallback(
         contents: params.contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
         config,
       });
+
+      if (typeof response.text === 'string' && response.text.trim()) {
+        return response;
+      }
+
+      // Check candidate text if response.text is empty
+      const candidateText = response.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('');
+      if (candidateText && candidateText.trim()) {
+        return {
+          ...response,
+          text: candidateText,
+        };
+      }
+
+      console.warn(`Gemini attempt ${i + 1} (${model}) returned empty response text.`);
+      if (i < attempts.length - 1) {
+        await sleep(500 * (i + 1));
+        continue;
+      }
       return response;
     } catch (err) {
       lastError = err;
@@ -385,7 +520,15 @@ async function startServer() {
           },
         });
 
-        const parsed = JSON.parse((response.text || '{}').trim());
+        const parsed = extractCleanJson<{
+          description?: string;
+          equationsOrData?: string[];
+          suggestedLatex?: string;
+        }>(response.text, {
+          description: 'Tidak ada deskripsi yang dihasilkan.',
+          equationsOrData: [],
+          suggestedLatex: '',
+        });
         return res.json({
           analysis: parsed.description || 'Tidak ada deskripsi yang dihasilkan.',
           equationsOrData: Array.isArray(parsed.equationsOrData) ? parsed.equationsOrData : [],
@@ -430,7 +573,15 @@ async function startServer() {
           },
         });
 
-        const parsed = JSON.parse((response.text || '{}').trim());
+        const parsed = extractCleanJson<{
+          explanation?: string;
+          isValid?: boolean;
+          suggestedLatex?: string;
+        }>(response.text, {
+          explanation: 'Analisis selesai.',
+          isValid: true,
+          suggestedLatex: latex,
+        });
         return res.json({
           analysis: parsed.explanation || 'Analisis selesai.',
           isValid: typeof parsed.isValid === 'boolean' ? parsed.isValid : true,
@@ -492,7 +643,17 @@ async function startServer() {
           },
         });
 
-        const parsed = JSON.parse((response.text || '{}').trim());
+        const parsed = extractCleanJson<{
+          found?: boolean;
+          image_page?: number;
+          image_box?: number[];
+          image_note?: string;
+        }>(response.text, {
+          found: false,
+          image_page: 0,
+          image_box: [],
+          image_note: 'Tidak ditemukan gambar utama khusus untuk soal ini.',
+        });
         const validBox = parsed.found ? sanitizeImageBox(parsed.image_box) : undefined;
         const validPage =
           typeof parsed.image_page === 'number' && parsed.image_page >= 1
@@ -669,8 +830,19 @@ ATURAN PEMETAAN MODEL TES & FORMAT:
         },
       });
 
-      const rawJson = (response.text || '{}').trim();
-      const parsed = JSON.parse(rawJson);
+      const parsed = extractCleanJson<{
+        sourceMode?: string;
+        summaryNote?: string;
+        settings?: {
+          title?: string;
+          description?: string;
+          shuffle_questions?: boolean;
+          limit_one_response?: boolean;
+          show_score?: boolean;
+          default_points?: number;
+        };
+        questions?: Array<Record<string, unknown>>;
+      }>(response.text, { settings: {}, questions: [] });
 
       const normalizeType = (t: string, q: Record<string, unknown>) => {
         const lower = String(t || '').toLowerCase();
