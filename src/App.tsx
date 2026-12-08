@@ -1,6 +1,9 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Bell,
+  BookOpen,
+  Calculator,
   Check,
   Copy,
   Download,
@@ -9,12 +12,18 @@ import {
   FileText,
   FileUp,
   FlaskConical,
+  FolderOpen,
+  Home,
   Image as ImageIcon,
+  Layers,
   ListChecks,
   RotateCcw,
   Search,
+  Settings,
   Sparkles,
   UploadCloud,
+  User,
+  Zap,
 } from 'lucide-react';
 import { KatexMath } from './components/KatexMath';
 import { AiAnalysisModal, AiModalTarget } from './components/AiAnalysisModal';
@@ -73,9 +82,8 @@ export function App() {
   const [copiedExport, setCopiedExport] = useState<string | null>(null);
   const [formulaFilter, setFormulaFilter] = useState<'all' | 'display' | 'inline'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [mobileTab, setMobileTab] = useState<'preview' | 'formulas'>('preview');
   const [aiTarget, setAiTarget] = useState<AiModalTarget | null>(null);
-  const [workspaceView, setWorkspaceView] = useState<'reader' | 'quiz'>('reader');
+  const [activeNav, setActiveNav] = useState<'dashboard' | 'reader' | 'quiz' | 'formulas' | 'library'>('dashboard');
   const [generatedQuiz, setGeneratedQuiz] = useState<GeneratedQuiz | null>(null);
   const [quizTriggerCount, setQuizTriggerCount] = useState(0);
   const [pdfBase64, setPdfBase64] = useState<string | null>(null);
@@ -113,7 +121,7 @@ export function App() {
     setSelectedFormulaId(null);
     setGeneratedQuiz(null);
     setPdfBase64(null);
-    setWorkspaceView('reader');
+    setActiveNav('reader');
     setProgress({ percent: 5, stage: 'Memulai pembacaan dokumen...' });
 
     try {
@@ -193,7 +201,7 @@ export function App() {
 
   const handleSelectFormula = (formulaId: string) => {
     setSelectedFormulaId(formulaId);
-    setMobileTab('formulas');
+    setActiveNav('formulas');
     setTimeout(() => {
       formulaCardRefs.current[formulaId]?.scrollIntoView({
         behavior: 'smooth',
@@ -312,10 +320,10 @@ export function App() {
     let content: React.ReactNode = run.text;
     if (run.superscript) content = <sup>{content}</sup>;
     if (run.subscript) content = <sub>{content}</sub>;
-    if (run.strike) content = <s className="text-slate-500">{content}</s>;
-    if (run.underline) content = <span className="underline decoration-slate-400 underline-offset-2">{content}</span>;
+    if (run.strike) content = <s className="text-slate-400">{content}</s>;
+    if (run.underline) content = <span className="underline decoration-teal-400 underline-offset-2">{content}</span>;
     if (run.italic) content = <em>{content}</em>;
-    if (run.bold) content = <strong className="font-semibold text-slate-950">{content}</strong>;
+    if (run.bold) content = <strong className="font-semibold text-slate-900">{content}</strong>;
 
     return (
       <span key={key} className={run.isSymbol ? 'font-sans' : undefined}>
@@ -330,24 +338,24 @@ export function App() {
     if (run.heightPx && !run.widthPx) styleDims.height = `${run.heightPx}px`;
 
     return (
-      <span key={key} className="my-2 inline-flex max-w-full flex-col gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 align-middle font-sans">
+      <span key={key} className="my-3 inline-flex max-w-full flex-col gap-2 rounded-2xl border border-teal-100 bg-white p-3.5 shadow-xs align-middle font-sans">
         {run.src ? (
           <img
             src={run.src}
             alt={run.alt}
             style={styleDims}
-            className="h-auto max-w-full rounded border border-slate-200/80 bg-white object-contain"
+            className="h-auto max-w-full rounded-xl border border-slate-100 bg-slate-50 object-contain mx-auto"
           />
         ) : (
-          <span className="flex items-center gap-2.5 rounded border border-dashed border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+          <span className="flex items-center gap-2.5 rounded-xl border border-dashed border-amber-300 bg-amber-50 px-3.5 py-3 text-xs text-amber-900">
             <ImageIcon className="h-4 w-4 shrink-0 text-amber-700" />
             <span>
               <strong>{run.fileName}</strong> — {run.fallbackReason || 'Pratinjau vektor tidak tersedia.'}
             </span>
           </span>
         )}
-        <span className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-          <span className="truncate">
+        <span className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1 border-t border-slate-100">
+          <span className="truncate font-medium text-slate-700">
             {run.isOleEquation
               ? `Objek Equation (${run.oleProgId || 'OLE'})`
               : run.isLegacyVector
@@ -371,9 +379,9 @@ export function App() {
                 contextText,
               })
             }
-            className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-medium text-blue-700 transition hover:bg-blue-100"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-50 px-3 py-1.5 font-semibold text-teal-700 transition hover:bg-teal-100 shadow-2xs"
           >
-            <Sparkles className="h-3 w-3" />
+            <Sparkles className="h-3.5 w-3.5 text-teal-600" />
             Analisis dengan AI
           </button>
         </span>
@@ -398,10 +406,10 @@ export function App() {
         return (
           <span
             key={k}
-            className={`group relative mx-0.5 inline-flex items-center gap-1 rounded px-1 py-0.5 transition ${
+            className={`group relative mx-1 inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 transition ${
               isSelected
-                ? 'bg-blue-50 ring-1 ring-blue-400'
-                : 'hover:bg-slate-100'
+                ? 'bg-teal-50 ring-2 ring-teal-500'
+                : 'hover:bg-teal-50/50'
             }`}
           >
             <button
@@ -418,7 +426,7 @@ export function App() {
                 e.stopPropagation();
                 void handleCopyLatex(run.id, liveLatex);
               }}
-              className="hidden rounded border border-slate-200 bg-white px-1 py-0.5 font-sans text-[10px] font-medium text-slate-600 shadow-xs hover:text-blue-700 group-hover:inline-flex"
+              className="hidden rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 font-sans text-[11px] font-medium text-slate-600 shadow-xs hover:text-teal-600 group-hover:inline-flex"
               title="Salin LaTeX"
             >
               {copiedId === run.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
@@ -441,12 +449,12 @@ export function App() {
       const level = block.level || 1;
       const sizeClass =
         level === 1
-          ? 'mt-2 mb-4 text-2xl font-bold tracking-tight text-slate-950 font-sans border-b border-slate-200 pb-2.5'
+          ? 'mt-4 mb-5 text-2xl font-bold tracking-tight text-slate-900 font-sans border-b border-teal-100 pb-3'
           : level === 2
-            ? 'mt-6 mb-2.5 text-lg font-semibold text-slate-900 font-sans'
+            ? 'mt-6 mb-3 text-lg font-semibold text-slate-900 font-sans'
             : level === 3
-              ? 'mt-4 mb-2 text-base font-semibold text-slate-800 font-sans'
-              : 'mt-3 mb-1.5 text-sm font-semibold text-slate-800 font-sans';
+              ? 'mt-5 mb-2 text-base font-semibold text-slate-800 font-sans'
+              : 'mt-4 mb-2 text-sm font-semibold text-slate-800 font-sans';
 
       return (
         <div key={block.id} className={`${sizeClass} ${alignClass}`}>
@@ -468,7 +476,7 @@ export function App() {
               ? 'text-justify'
               : 'text-left';
       return (
-        <p key={block.id} className={`my-2.5 text-[15.5px] leading-[1.75] text-slate-800 ${alignClass}`}>
+        <p key={block.id} className={`my-3 text-[16px] leading-[1.8] text-slate-700 ${alignClass}`}>
           {renderInlineRuns(block.runs, block.id)}
         </p>
       );
@@ -479,9 +487,9 @@ export function App() {
         <div
           key={block.id}
           style={{ paddingLeft: `${(block.level || 0) * 20}px` }}
-          className="my-1.5 flex items-baseline gap-2.5 text-[15.5px] leading-[1.7] text-slate-800"
+          className="my-2 flex items-baseline gap-3 text-[16px] leading-[1.75] text-slate-700"
         >
-          <span className="min-w-[1.25rem] shrink-0 font-sans text-sm font-semibold text-slate-600">
+          <span className="min-w-[1.25rem] shrink-0 font-sans font-bold text-teal-600">
             {block.marker}
           </span>
           <div className="min-w-0 flex-1">{renderInlineRuns(block.runs, block.id)}</div>
@@ -498,27 +506,27 @@ export function App() {
         <div
           key={block.id}
           onClick={() => handleSelectFormula(block.formulaId)}
-          className={`group relative my-3.5 cursor-pointer rounded-lg border px-4 py-3 transition ${
+          className={`group relative my-4 cursor-pointer rounded-2xl border px-5 py-4 transition ${
             isSelected
-              ? 'border-blue-400 bg-blue-50/40'
-              : 'border-transparent hover:border-slate-200 hover:bg-slate-50/70'
+              ? 'border-teal-500 bg-teal-50/40 shadow-xs'
+              : 'border-teal-100 bg-white hover:border-teal-300 hover:shadow-sm'
           }`}
         >
           <KatexMath latex={liveLatex} displayMode={true} />
-          <div className="mt-2 flex items-center justify-end gap-2 font-sans opacity-85 transition sm:opacity-0 sm:group-hover:opacity-100">
-            <span className="font-mono text-[11px] text-slate-400">#{formulaIdx}</span>
+          <div className="mt-3 flex items-center justify-end gap-2.5 font-sans opacity-85 transition sm:opacity-0 sm:group-hover:opacity-100">
+            <span className="font-mono text-xs text-slate-400">#{formulaIdx}</span>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 void handleCopyLatex(block.formulaId, liveLatex);
               }}
-              className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs"
             >
               {copiedId === block.formulaId ? (
-                <Check className="h-3 w-3 text-emerald-600" />
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
               ) : (
-                <Copy className="h-3 w-3" />
+                <Copy className="h-3.5 w-3.5 text-slate-400" />
               )}
               {copiedId === block.formulaId ? 'Tersalin' : 'Salin LaTeX'}
             </button>
@@ -535,9 +543,9 @@ export function App() {
                   contextText: 'Rumus tampilan dokumen',
                 });
               }}
-              className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 hover:bg-teal-100 shadow-2xs"
             >
-              <Sparkles className="h-3 w-3" />
+              <Sparkles className="h-3.5 w-3.5 text-teal-600" />
               Analisis AI
             </button>
           </div>
@@ -547,7 +555,7 @@ export function App() {
 
     if (block.type === 'table') {
       return (
-        <div key={block.id} className="my-4 overflow-x-auto rounded-lg border border-slate-200">
+        <div key={block.id} className="my-5 overflow-x-auto rounded-2xl border border-teal-100 bg-white shadow-2xs">
           <table className="w-full border-collapse text-left text-sm">
             <tbody>
               {block.rows.map((row, rIdx) => {
@@ -555,7 +563,7 @@ export function App() {
                 return (
                   <tr
                     key={`${block.id}-row-${rIdx}`}
-                    className={isHeader ? 'bg-slate-50 font-semibold text-slate-900' : 'border-t border-slate-200'}
+                    className={isHeader ? 'bg-teal-50/70 font-semibold text-slate-900' : 'border-t border-slate-100'}
                   >
                     {row.map((cell, cIdx) => {
                       const Tag = isHeader ? 'th' : 'td';
@@ -563,7 +571,7 @@ export function App() {
                         <Tag
                           key={`${block.id}-cell-${rIdx}-${cIdx}`}
                           colSpan={cell.colSpan}
-                          className="border-r border-slate-200 px-3 py-2 align-top last:border-r-0"
+                          className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0"
                         >
                           {cell.blocks.map((cb) => renderBlock(cb))}
                         </Tag>
@@ -583,7 +591,7 @@ export function App() {
 
   return (
     <div
-      className="flex min-h-screen flex-col bg-[#F4F5F7] text-slate-900"
+      className="flex min-h-screen flex-col lg:flex-row bg-[#0E2F3D] text-slate-900 font-sans"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -593,473 +601,473 @@ export function App() {
       }}
       onDrop={handleDrop}
     >
-      {/* Top Bar — Elite Modern 3-Zone Contract */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-8 px-6 sm:px-10">
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white shadow-xs">
-              <span className="font-serif text-lg font-bold italic">∑</span>
-            </div>
-            <div>
-              <span className="text-base font-bold tracking-tight text-slate-900">
-                SMART DOC
-              </span>
-            </div>
+      {/* Left Teal-Blue Sidebar Navigation (Matching Class Management UI reference) */}
+      <aside className="w-full lg:w-28 bg-[#09222C] flex lg:flex-col items-center justify-between p-4 lg:py-8 lg:px-4 shadow-2xl shrink-0 z-40 border-r border-white/5">
+        <div className="flex lg:flex-col items-center gap-6">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-500 text-white shadow-lg font-serif text-2xl font-bold italic">
+            ∑
           </div>
-
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600">
-            <span className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0">Parser OMML</span>
-            <span className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0">KaTeX Math</span>
-            <span className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0">AI Vision</span>
-            <span className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0">Google Apps Script</span>
-          </nav>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".docx,.doc,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/pdf"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                void handleFileSelected(file);
-                e.target.value = '';
-              }}
-            />
-            <button
-              type="button"
-              onClick={handleLoadSample}
-              disabled={parsing}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              <FlaskConical className="h-3.5 w-3.5 text-blue-600" />
-              Dokumen Contoh
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={parsing}
-              className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-slate-800 disabled:opacity-50"
-            >
-              <FileUp className="h-3.5 w-3.5" />
-              Pilih File
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Progress Bar */}
-      {parsing && (
-        <div className="border-b border-blue-200 bg-blue-50/90 px-4 py-2.5 sm:px-6">
-          <div className="mx-auto flex max-w-[1440px] flex-col gap-1.5">
-            <div className="flex items-center justify-between text-xs font-medium text-blue-900">
-              <span>{progress.stage || 'Memproses dokumen...'}</span>
-              <span className="font-mono tabular-nums">{progress.percent}%</span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-200">
-              <div
-                className="h-full bg-blue-600 transition-all duration-200"
-                style={{ width: `${progress.percent}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Error Alert */}
-      {errorMsg && (
-        <div className="mx-auto mt-4 w-full max-w-[1440px] px-4 sm:px-6">
-          <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
-            <div className="flex-1">
-              <p className="font-semibold">Gagal Membaca Dokumen</p>
-              <p className="mt-0.5 text-xs leading-relaxed text-red-800">{errorMsg}</p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-4 py-5 sm:px-6">
-        {!doc ? (
-          /* Empty State & Dropzone */
-          <div className="flex flex-1 items-center justify-center py-12">
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className={`flex w-full max-w-2xl cursor-pointer flex-col items-center rounded-2xl border border-slate-200/90 bg-white px-8 py-16 text-center shadow-xs transition hover:border-slate-300 hover:shadow-md ${
-                isDragging ? 'border-blue-500 bg-blue-50/30' : ''
-              }`}
-            >
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-sm">
-                <UploadCloud className="h-8 w-8" />
-              </div>
-              <h2 className="mt-6 text-xl font-bold tracking-tight text-slate-900">
-                Unggah Dokumen Word (.docx, .doc) atau PDF
-              </h2>
-              <p className="mt-2.5 max-w-md text-sm leading-relaxed text-slate-600">
-                Sistem membaca rumus OMML, simbol, tabel, serta mengekstrak gambar utama soal secara otomatis untuk dikonversi menjadi kuis Google Apps Script siap pakai.
-              </p>
-
-              <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <nav className="hidden lg:flex flex-col items-center gap-3 w-full">
+            {[
+              { id: 'dashboard', label: 'Dashboard', icon: Home },
+              { id: 'reader', label: 'Reader', icon: BookOpen },
+              { id: 'quiz', label: 'Quiz Builder', icon: ListChecks },
+              { id: 'formulas', label: 'Formulas', icon: Layers },
+              { id: 'library', label: 'Library', icon: FolderOpen },
+            ].map((nav) => {
+              const Icon = nav.icon;
+              const isActive = activeNav === nav.id;
+              return (
                 <button
+                  key={nav.id}
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    fileInputRef.current?.click();
-                  }}
-                  className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-slate-800"
-                >
-                  <FileUp className="h-4 w-4" />
-                  Pilih File Dokumen
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void handleLoadSample();
-                  }}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-                >
-                  <FlaskConical className="h-4 w-4 text-blue-600" />
-                  Muat Dokumen Contoh
-                </button>
-              </div>
-
-              <div className="mt-10 grid w-full grid-cols-2 gap-4 border-t border-slate-100 pt-8 text-left text-xs text-slate-500 sm:grid-cols-4">
-                <div>
-                  <span className="block font-semibold text-slate-800 mb-0.5">Rumus OMML</span>
-                  Konversi KaTeX presisi tinggi.
-                </div>
-                <div>
-                  <span className="block font-semibold text-slate-800 mb-0.5">Simbol &amp; Tabel</span>
-                  Dukungan font khusus &amp; matriks.
-                </div>
-                <div>
-                  <span className="block font-semibold text-slate-800 mb-0.5">Gambar Otomatis</span>
-                  Deteksi &amp; crop gambar utama.
-                </div>
-                <div>
-                  <span className="block font-semibold text-slate-800 mb-0.5">Apps Script</span>
-                  Salin &amp; jalankan di Google Forms.
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* Workspace Two-Panel Layout */
-          <div className="flex flex-1 flex-col gap-4">
-            {/* Document Summary & Export Bar */}
-            <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 lg:flex-row lg:items-center">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <FileText className="h-4 w-4 shrink-0 text-blue-600" />
-                  <span className="truncate text-sm font-semibold text-slate-900">
-                    {doc.fileName}
-                  </span>
-                  <span className="font-mono text-xs text-slate-400 tabular-nums">
-                    ({formatBytes(doc.fileSize)})
-                  </span>
-                </div>
-                <p className="mt-1 font-mono text-xs text-slate-600 tabular-nums">
-                  {doc.stats.formulas} Rumus · {doc.stats.symbols} Simbol · {doc.stats.images} Gambar · {doc.stats.tables} Tabel
-                  {doc.stats.legacyVectors > 0 ? ` · ${doc.stats.legacyVectors} Vektor WMF/EMF` : ''}
-                </p>
-              </div>
-
-              {/* Export & Quiz Actions */}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWorkspaceView('quiz');
-                    if (!generatedQuiz) {
-                      setQuizTriggerCount((c) => c + 1);
-                    }
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    workspaceView === 'quiz'
-                      ? 'bg-emerald-700 text-white'
-                      : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  onClick={() => setActiveNav(nav.id as any)}
+                  className={`flex flex-col items-center gap-1 w-20 py-3 rounded-2xl transition-all duration-300 ${
+                    isActive
+                      ? 'bg-teal-500/20 text-teal-400 border border-teal-500/30 shadow-lg'
+                      : 'text-slate-400 hover:bg-white/5 hover:text-white'
                   }`}
+                  title={nav.label}
                 >
-                  <ListChecks className="h-3.5 w-3.5" />
-                  {generatedQuiz ? 'Buka Kuis & Kode Script' : 'Jadikan Kuis Soal'}
+                  <Icon className="h-5 w-5" />
+                  <span className="text-[10px] font-medium tracking-wide">{nav.label.split(' ')[0]}</span>
                 </button>
-                <span className="mx-1 hidden h-4 w-px bg-slate-200 sm:inline-block" />
-                <span className="mr-0.5 text-xs font-medium text-slate-500">Ekspor:</span>
-                <button
-                  type="button"
-                  onClick={() => void handleExport('md', 'download')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
-                  title="Unduh Markdown dengan $...$ dan $$...$$"
-                >
-                  <Download className="h-3.5 w-3.5 text-slate-500" />
-                  Markdown (.md)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleExport('md', 'copy')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-                  title="Salin Markdown ke Clipboard"
-                >
-                  {copiedExport === 'md' ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5 text-slate-400" />
-                  )}
-                  Salin MD
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleExport('html', 'download')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
-                  title="Unduh HTML mandiri dengan KaTeX"
-                >
-                  <FileCode2 className="h-3.5 w-3.5 text-slate-500" />
-                  HTML
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleExport('json', 'download')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
-                  title="Unduh JSON terstruktur"
-                >
-                  <FileJson className="h-3.5 w-3.5 text-slate-500" />
-                  JSON
-                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="hidden lg:flex flex-col items-center gap-4">
+          <button
+            type="button"
+            onClick={handleLoadSample}
+            disabled={parsing}
+            className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-white hover:bg-white/20 transition shadow-xs"
+            title="Muat Dokumen Contoh"
+          >
+            <FlaskConical className="h-5 w-5" />
+          </button>
+          <div className="h-10 w-10 rounded-2xl bg-teal-600 overflow-hidden flex items-center justify-center text-white font-bold text-sm shadow-inner">
+            <User className="h-5 w-5" />
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Glassmorphic Window Container */}
+      <div className="flex flex-1 flex-col min-w-0 bg-[#F3F6F8] lg:m-4 lg:rounded-[36px] lg:shadow-2xl lg:border lg:border-white/80 overflow-hidden">
+        {/* Top Header */}
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
+          <div className="mx-auto flex h-20 max-w-[1600px] items-center justify-between gap-6 px-6 sm:px-10">
+            <div className="flex items-center gap-4">
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-wider text-teal-600">Company Name</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-slate-400">Dashboard</span>
+                  <span className="text-slate-300">/</span>
+                  <h1 className="text-lg font-bold tracking-tight text-slate-900">
+                    {doc ? doc.fileName : 'Classes & Documents'}
+                  </h1>
+                </div>
               </div>
             </div>
 
-            {workspaceView === 'quiz' ? (
-              <QuizBuilderPanel
-                doc={doc}
-                pdfBase64={pdfBase64}
-                quiz={generatedQuiz}
-                onQuizChange={setGeneratedQuiz}
-                autoTriggerCount={quizTriggerCount}
-                onBackToReader={() => setWorkspaceView('reader')}
+            <div className="hidden md:flex items-center flex-1 max-w-sm mx-6">
+              <div className="relative w-full">
+                <Search className="absolute top-3 left-4 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari kelas, dokumen, atau rumus..."
+                  className="w-full rounded-2xl border border-slate-200 bg-[#F8F9FC] py-2.5 pr-4 pl-11 text-sm text-slate-800 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none transition shadow-2xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".docx,.doc,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,application/pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  void handleFileSelected(file);
+                  e.target.value = '';
+                }}
               />
-            ) : (
-              <>
-                {/* Mobile Tab Switcher */}
-                <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-white p-1 lg:hidden">
               <button
                 type="button"
-                onClick={() => setMobileTab('preview')}
-                className={`rounded-md py-1.5 text-xs font-semibold transition ${
-                  mobileTab === 'preview'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-600 hover:bg-slate-50'
-                }`}
+                onClick={handleLoadSample}
+                disabled={parsing}
+                className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 shadow-2xs disabled:opacity-50"
               >
-                Pratinjau Dokumen
+                <FlaskConical className="h-4 w-4 text-teal-600" />
+                Contoh Soal
               </button>
               <button
                 type="button"
-                onClick={() => setMobileTab('formulas')}
-                className={`rounded-md py-1.5 text-xs font-semibold transition ${
-                  mobileTab === 'formulas'
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-600 hover:bg-slate-50'
-                }`}
+                onClick={() => fileInputRef.current?.click()}
+                disabled={parsing}
+                className="inline-flex items-center gap-2 rounded-2xl bg-[#0F766E] px-5 py-2.5 text-xs font-semibold text-white shadow-md transition hover:bg-[#0D9488] disabled:opacity-50"
               >
-                Daftar Rumus ({doc.formulas.length})
+                <FileUp className="h-4 w-4" />
+                Create Class / Upload
               </button>
             </div>
+          </div>
+        </header>
 
-            {/* Two-Panel Workspace */}
-            <div className="grid flex-1 grid-cols-1 gap-5 lg:grid-cols-12">
-              {/* Panel Kiri: Pratinjau Dokumen */}
-              <section
-                className={`${
-                  mobileTab === 'preview' ? 'block' : 'hidden'
-                } lg:col-span-7 lg:block`}
-              >
-                <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
-                  <div className="flex items-center justify-between border-b border-slate-100 px-5 py-2.5">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      Pratinjau Dokumen
-                    </span>
-                    <span className="text-[11px] text-slate-400">
-                      Klik rumus untuk menyunting di panel kanan
-                    </span>
-                  </div>
-                  <article className="doc-paper thin-scrollbar max-h-[calc(100vh-250px)] overflow-y-auto px-6 py-7 sm:px-10">
-                    {doc.blocks.length === 0 ? (
-                      <p className="text-sm text-slate-500">Dokumen tidak memiliki konten teks atau rumus.</p>
-                    ) : (
-                      doc.blocks.map((block) => renderBlock(block))
-                    )}
-                  </article>
-                </div>
-              </section>
-
-              {/* Panel Kanan: Daftar Semua Rumus */}
-              <aside
-                className={`${
-                  mobileTab === 'formulas' ? 'flex' : 'hidden'
-                } flex-col rounded-xl border border-slate-200 bg-white lg:col-span-5 lg:flex`}
-              >
-                <div className="border-b border-slate-200 p-3.5">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-                      Daftar Rumus ({filteredFormulas.length})
-                    </h2>
-                    <div className="flex items-center gap-1 text-[11px]">
-                      {(
-                        [
-                          { id: 'all', label: 'Semua' },
-                          { id: 'display', label: 'Blok' },
-                          { id: 'inline', label: 'Sebaris' },
-                        ] as const
-                      ).map((tab) => (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setFormulaFilter(tab.id)}
-                          className={`rounded px-2 py-1 font-medium transition ${
-                            formulaFilter === tab.id
-                              ? 'bg-blue-50 text-blue-700'
-                              : 'text-slate-500 hover:bg-slate-100'
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="relative mt-2.5">
-                    <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Cari LaTeX, lokasi, atau teks sekitar..."
-                      className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="thin-scrollbar flex max-h-[calc(100vh-330px)] flex-1 flex-col divide-y divide-slate-200 overflow-y-auto">
-                  {filteredFormulas.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-slate-500">
-                      {doc.formulas.length === 0
-                        ? 'Tidak ada rumus OMML yang ditemukan pada dokumen ini. Jika dokumen memakai gambar rumus atau Equation 3.0 lama, klik "Analisis dengan AI" pada gambarnya di pratinjau kiri.'
-                        : 'Tidak ada rumus yang cocok dengan pencarian Anda.'}
-                    </div>
-                  ) : (
-                    filteredFormulas.map((formula) => {
-                      const isSelected = selectedFormulaId === formula.id;
-                      return (
-                        <div
-                          key={formula.id}
-                          ref={(el) => {
-                            formulaCardRefs.current[formula.id] = el;
-                          }}
-                          onClick={() => setSelectedFormulaId(formula.id)}
-                          className={`p-3.5 transition ${
-                            isSelected ? 'bg-blue-50/40' : 'hover:bg-slate-50/60'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 text-xs">
-                              <span className="font-mono font-semibold text-blue-700">
-                                #{formula.index}
-                              </span>
-                              <span className="text-slate-400">·</span>
-                              <span className="font-medium text-slate-700">
-                                {formula.displayMode ? 'Tampilan ($$)' : 'Sebaris ($)'}
-                              </span>
-                              <span className="text-slate-400">·</span>
-                              <span className="truncate text-slate-500">
-                                {formula.sourceLocation}
-                              </span>
-                            </div>
-
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              {formula.isEdited && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleUpdateFormulaLatex(formula.id, formula.originalLatex);
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600 hover:bg-slate-50"
-                                  title="Kembalikan ke hasil parsing asli"
-                                >
-                                  <RotateCcw className="h-3 w-3" />
-                                  Reset
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleCopyLatex(formula.id, formula.latex);
-                                }}
-                                className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
-                              >
-                                {copiedId === formula.id ? (
-                                  <Check className="h-3 w-3 text-emerald-600" />
-                                ) : (
-                                  <Copy className="h-3 w-3" />
-                                )}
-                                {copiedId === formula.id ? 'Tersalin' : 'Salin LaTeX'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setAiTarget({
-                                    kind: 'formula',
-                                    formulaId: formula.id,
-                                    formulaIndex: formula.index,
-                                    latex: formula.latex,
-                                    displayMode: formula.displayMode,
-                                    contextText: formula.contextText,
-                                  });
-                                }}
-                                className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
-                              >
-                                <Sparkles className="h-3 w-3" />
-                                AI
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Pratinjau KaTeX langsung */}
-                          <div className="mt-2.5 overflow-x-auto rounded-md border border-slate-200 bg-white px-3 py-2.5">
-                            <KatexMath latex={formula.latex} displayMode={true} />
-                          </div>
-
-                          {/* Input LaTeX yang bisa diedit */}
-                          <textarea
-                            value={formula.latex}
-                            onChange={(e) => handleUpdateFormulaLatex(formula.id, e.target.value)}
-                            rows={2}
-                            aria-label={`Edit LaTeX Rumus ${formula.index}`}
-                            className="mt-2 w-full rounded-md border border-slate-200 bg-slate-50 p-2 font-mono text-xs text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
-                          />
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </aside>
+        {/* Progress Bar */}
+        {parsing && (
+          <div className="border-b border-teal-200 bg-teal-50/90 px-6 py-3">
+            <div className="mx-auto flex max-w-[1600px] flex-col gap-1.5">
+              <div className="flex items-center justify-between text-xs font-semibold text-teal-900">
+                <span>{progress.stage || 'Memproses dokumen...'}</span>
+                <span className="font-mono tabular-nums">{progress.percent}%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-teal-200">
+                <div
+                  className="h-full bg-teal-600 transition-all duration-200"
+                  style={{ width: `${progress.percent}%` }}
+                />
+              </div>
             </div>
-              </>
-            )}
           </div>
         )}
-      </main>
 
-      <AiAnalysisModal
-        target={aiTarget}
-        onClose={() => setAiTarget(null)}
-        onApplyLatexToFormula={handleUpdateFormulaLatex}
-        onAddTranscribedFormula={handleAddTranscribedFormula}
-      />
+        {/* Error Alert */}
+        {errorMsg && (
+          <div className="mx-auto mt-6 w-full max-w-[1600px] px-6">
+            <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 shadow-xs">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+              <div className="flex-1">
+                <p className="font-semibold">Gagal Membaca Dokumen</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-red-800">{errorMsg}</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Main Workspace Body */}
+        <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-6 py-6 sm:px-10 overflow-y-auto">
+          {!doc ? (
+            /* Dashboard Classes View (Inspired by Class Management UI reference) */
+            <div className="flex flex-1 flex-col gap-6 py-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-2xl font-bold tracking-tight text-slate-900">Classes &amp; Documents</h2>
+                  <p className="text-sm text-slate-500 mt-1">Pilih atau unggah materi ajar dan soal ujian matematika.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-[#0F766E] px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-[#0D9488]"
+                >
+                  <FileUp className="h-4 w-4" /> Unggah Dokumen Baru
+                </button>
+              </div>
+
+              {/* Featured Class Cards Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div
+                  onClick={handleLoadSample}
+                  className="rounded-3xl bg-white p-6 shadow-sm border border-slate-200/80 hover:border-teal-400 hover:shadow-md transition cursor-pointer flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <div className="h-12 w-12 rounded-2xl bg-gradient-to-tr from-pink-500 to-rose-400 flex items-center justify-center text-white font-bold text-lg shadow-md">
+                        JS
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" /> Siap Ujian
+                      </span>
+                    </div>
+                    <h3 className="mt-4 text-xl font-bold text-slate-900">Ujian Matematika Kalkulus &amp; Aljabar</h3>
+                    <p className="mt-2 text-xs text-slate-500 leading-relaxed">
+                      Dokumen sampel berisi rumus OMML matriks, integral, vektor, serta gambar diagram utama soal.
+                    </p>
+                  </div>
+                  <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                    <span className="font-medium">12 Soal · 100 Poin</span>
+                    <span className="font-semibold text-teal-600">Buka Contoh →</span>
+                  </div>
+                </div>
+
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  className="rounded-3xl bg-white p-6 shadow-sm border border-slate-200/80 hover:border-teal-400 hover:shadow-md transition cursor-pointer flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <div className="h-12 w-12 rounded-2xl bg-gradient-to-tr from-teal-500 to-cyan-500 flex items-center justify-center text-white font-bold text-lg shadow-md">
+                        PDF
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                        Auto OCR &amp; Vision
+                      </span>
+                    </div>
+                    <h3 className="mt-4 text-xl font-bold text-slate-900">Unggah File PDF / Word Sendiri</h3>
+                    <p className="mt-2 text-xs text-slate-500 leading-relaxed">
+                      Konversi instan seluruh soal dan rumus ke Google Form dengan pembagian poin integer 100 tepat.
+                    </p>
+                  </div>
+                  <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                    <span className="font-medium">Mendukung .docx, .doc, .pdf</span>
+                    <span className="font-semibold text-teal-600">Unggah Sekarang →</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* All Classes / Dropzone Section */}
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className={`flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-teal-300 bg-white/60 backdrop-blur-md px-8 py-16 text-center shadow-xs transition hover:border-teal-500 hover:bg-white cursor-pointer ${
+                  isDragging ? 'border-teal-600 bg-teal-50' : ''
+                }`}
+              >
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#0F766E] text-white shadow-md">
+                  <UploadCloud className="h-8 w-8" />
+                </div>
+                <h3 className="mt-6 text-xl font-bold tracking-tight text-slate-900">
+                  Seret dan letakkan file dokumen ujian Anda di sini
+                </h3>
+                <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-500">
+                  Sistem otomatis membaca rumus matematika, tabel, serta mengekstrak gambar utama soal tanpa terpisah.
+                </p>
+              </div>
+            </div>
+          ) : (
+            /* Document Loaded Workspace */
+            <div className="flex flex-1 flex-col gap-6">
+              {/* Top Summary & Mode Bar */}
+              <div className="flex flex-col justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:flex-row lg:items-center">
+                <div>
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-teal-50 text-teal-700">
+                      <FileText className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">{doc.fileName}</h2>
+                      <p className="text-xs text-slate-500 font-mono">
+                        {formatBytes(doc.fileSize)} · {doc.stats.formulas} Rumus · {doc.stats.images} Gambar · {doc.stats.tables} Tabel
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav(activeNav === 'quiz' ? 'reader' : 'quiz')}
+                    className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-xs font-semibold transition shadow-sm ${
+                      activeNav === 'quiz'
+                        ? 'bg-slate-800 text-white'
+                        : 'bg-gradient-to-r from-teal-600 to-cyan-600 text-white hover:from-teal-700 hover:to-cyan-700'
+                    }`}
+                  >
+                    <ListChecks className="h-4 w-4" />
+                    {activeNav === 'quiz' ? 'Kembali ke Dokumen' : 'Konversi ke Kuis Google Form'}
+                  </button>
+
+                  <div className="flex items-center gap-1.5 bg-[#F8F9FC] p-1.5 rounded-2xl border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => void handleExport('md', 'download')}
+                      className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-white transition"
+                    >
+                      <Download className="h-3.5 w-3.5 text-teal-600" /> Markdown
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleExport('html', 'download')}
+                      className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-white transition"
+                    >
+                      <FileCode2 className="h-3.5 w-3.5 text-teal-600" /> HTML
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleExport('json', 'download')}
+                      className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-white transition"
+                    >
+                      <FileJson className="h-3.5 w-3.5 text-teal-600" /> JSON
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {activeNav === 'quiz' ? (
+                <QuizBuilderPanel
+                  doc={doc}
+                  pdfBase64={pdfBase64}
+                  quiz={generatedQuiz}
+                  onQuizChange={setGeneratedQuiz}
+                  autoTriggerCount={quizTriggerCount}
+                  onBackToReader={() => setActiveNav('reader')}
+                />
+              ) : (
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                  {/* Left Panel: Document Reader Preview */}
+                  <div className="lg:col-span-7 flex flex-col">
+                    <div className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden flex flex-col h-[750px]">
+                      <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 bg-[#F8F9FC]">
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                          Pratinjau Dokumen &amp; Rumus KaTeX
+                        </span>
+                        <span className="text-xs text-teal-600 font-medium">
+                          {doc.blocks.length} Blok Konten
+                        </span>
+                      </div>
+                      <article className="doc-paper thin-scrollbar flex-1 overflow-y-auto px-8 py-8">
+                        {doc.blocks.length === 0 ? (
+                          <p className="text-sm text-slate-500">Dokumen tidak memiliki konten teks.</p>
+                        ) : (
+                          doc.blocks.map((block) => renderBlock(block))
+                        )}
+                      </article>
+                    </div>
+                  </div>
+
+                  {/* Right Panel: Formula Inspector & Editor */}
+                  <div className="lg:col-span-5 flex flex-col">
+                    <div className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden flex flex-col h-[750px]">
+                      <div className="border-b border-slate-100 p-4 bg-[#F8F9FC]">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                            Daftar Rumus ({filteredFormulas.length})
+                          </h3>
+                          <div className="flex items-center gap-1 text-xs">
+                            {(['all', 'display', 'inline'] as const).map((tab) => (
+                              <button
+                                key={tab}
+                                type="button"
+                                onClick={() => setFormulaFilter(tab)}
+                                className={`rounded-xl px-2.5 py-1 font-semibold transition ${
+                                  formulaFilter === tab
+                                    ? 'bg-teal-600 text-white shadow-xs'
+                                    : 'text-slate-600 hover:bg-slate-200/60'
+                                }`}
+                              >
+                                {tab === 'all' ? 'Semua' : tab === 'display' ? 'Blok' : 'Sebaris'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="relative mt-3">
+                          <Search className="absolute top-3 left-3.5 h-4 w-4 text-slate-400" />
+                          <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Cari LaTeX atau lokasi..."
+                            className="w-full rounded-2xl border border-slate-200 bg-white py-2 pr-4 pl-10 text-xs text-slate-800 placeholder:text-slate-400 focus:border-teal-500 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="thin-scrollbar flex-1 overflow-y-auto divide-y divide-slate-100 p-4 space-y-3">
+                        {filteredFormulas.length === 0 ? (
+                          <div className="p-8 text-center text-xs text-slate-500">
+                            Tidak ada rumus yang cocok dengan pencarian Anda.
+                          </div>
+                        ) : (
+                          filteredFormulas.map((formula) => {
+                            const isSelected = selectedFormulaId === formula.id;
+                            return (
+                              <div
+                                key={formula.id}
+                                ref={(el) => {
+                                  formulaCardRefs.current[formula.id] = el;
+                                }}
+                                onClick={() => setSelectedFormulaId(formula.id)}
+                                className={`p-4 rounded-2xl border transition ${
+                                  isSelected ? 'border-teal-500 bg-teal-50/40' : 'border-slate-100 bg-[#F8F9FC] hover:border-teal-200'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 text-xs">
+                                    <span className="font-mono font-bold text-teal-600">#{formula.index}</span>
+                                    <span className="text-slate-300">·</span>
+                                    <span className="text-slate-600 font-medium">
+                                      {formula.displayMode ? 'Tampilan' : 'Sebaris'}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    {formula.isEdited && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleUpdateFormulaLatex(formula.id, formula.originalLatex);
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:bg-slate-50"
+                                        title="Reset"
+                                      >
+                                        <RotateCcw className="h-3 w-3" /> Reset
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void handleCopyLatex(formula.id, formula.latex);
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                    >
+                                      {copiedId === formula.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                      {copiedId === formula.id ? 'Tersalin' : 'Salin'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setAiTarget({
+                                          kind: 'formula',
+                                          formulaId: formula.id,
+                                          formulaIndex: formula.index,
+                                          latex: formula.latex,
+                                          displayMode: formula.displayMode,
+                                          contextText: formula.contextText,
+                                        });
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-xl bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-100"
+                                    >
+                                      <Sparkles className="h-3 w-3" /> AI
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="mt-3 overflow-x-auto rounded-xl border border-teal-100 bg-white px-4 py-3">
+                                  <KatexMath latex={formula.latex} displayMode={true} />
+                                </div>
+
+                                <textarea
+                                  value={formula.latex}
+                                  onChange={(e) => handleUpdateFormulaLatex(formula.id, e.target.value)}
+                                  rows={2}
+                                  className="mt-3 w-full rounded-xl border border-slate-200 bg-white p-2.5 font-mono text-xs text-slate-800 focus:border-teal-500 focus:outline-none"
+                                />
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </main>
+
+        <AiAnalysisModal
+          target={aiTarget}
+          onClose={() => setAiTarget(null)}
+          onApplyLatexToFormula={handleUpdateFormulaLatex}
+          onAddTranscribedFormula={handleAddTranscribedFormula}
+        />
+      </div>
     </div>
   );
 }

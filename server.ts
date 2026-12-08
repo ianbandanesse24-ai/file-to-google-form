@@ -150,18 +150,71 @@ const ALLOWED_IMAGE_MIMES = new Set([
 
 function isTransientError(error: unknown): boolean {
   const err = error as { status?: number; code?: number | string; message?: string };
-  const status = err?.status || err?.code;
-  const msg = String(err?.message || '');
+  const status = Number(err?.status || err?.code || 0);
+  const msg = String(err?.message || (typeof error === 'string' ? error : ''));
   return (
     status === 503 ||
     status === 429 ||
+    status === 500 ||
     msg.includes('503') ||
+    msg.includes('429') ||
     msg.includes('UNAVAILABLE') ||
     msg.includes('high demand') ||
     msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('overloaded') ||
     msg.includes('ECONNRESET') ||
-    msg.includes('ETIMEDOUT')
+    msg.includes('ETIMEDOUT') ||
+    msg.includes('fetch failed')
   );
+}
+
+function cleanErrorMessage(error: unknown, fallbackMessage = 'Gagal memproses permintaan AI.'): string {
+  if (!error) return fallbackMessage;
+  let msg = '';
+  if (typeof error === 'string') {
+    msg = error;
+  } else if (typeof error === 'object' && error !== null) {
+    const anyErr = error as { message?: unknown; error?: unknown; status?: unknown };
+    if (typeof anyErr.message === 'string') {
+      msg = anyErr.message;
+    } else if (typeof anyErr.error === 'string') {
+      msg = anyErr.error;
+    } else {
+      try {
+        msg = JSON.stringify(error);
+      } catch {
+        msg = String(error);
+      }
+    }
+  } else {
+    msg = String(error);
+  }
+
+  // If error message is JSON string from Gemini API
+  if (msg.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(msg);
+      if (parsed?.error?.message) {
+        msg = String(parsed.error.message);
+      } else if (parsed?.message) {
+        msg = String(parsed.message);
+      }
+    } catch {
+      // ignore JSON parse error
+    }
+  }
+
+  if (
+    msg.includes('503') ||
+    msg.includes('high demand') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('overloaded')
+  ) {
+    return 'Layanan Gemini AI sedang mengalami lonjakan beban sementara (503). Silakan coba lagi beberapa saat lagi.';
+  }
+
+  return msg.trim() || fallbackMessage;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -328,16 +381,25 @@ async function callGeminiWithFallback(
     jsonSchema?: Record<string, unknown>;
   }
 ) {
-  const attempts: Array<{ model: string; thinkingConfig?: { thinkingLevel: ThinkingLevel } }> = [
-    { model: 'gemini-4-hydrogen', thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
-    { model: 'gemini-4-hydrogen', thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
-    { model: 'gemini-3.1-flash-lite', thinkingConfig: undefined },
+  const attempts: Array<{
+    model: string;
+    thinkingConfig?: { thinkingLevel: ThinkingLevel };
+    backoffMs: number;
+  }> = [
+    { model: 'gemini-4-hydrogen', thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }, backoffMs: 0 },
+    { model: 'gemini-3.1-flash-lite', thinkingConfig: undefined, backoffMs: 650 },
+    { model: 'gemini-4-hydrogen', thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }, backoffMs: 1500 },
+    { model: 'gemini-3.1-flash-lite', thinkingConfig: undefined, backoffMs: 2500 },
   ];
 
   let lastError: unknown = null;
 
   for (let i = 0; i < attempts.length; i++) {
-    const { model, thinkingConfig } = attempts[i];
+    const { model, thinkingConfig, backoffMs } = attempts[i];
+    if (i > 0 && backoffMs > 0) {
+      await sleep(backoffMs + Math.floor(Math.random() * 300));
+    }
+
     try {
       const config: Record<string, unknown> = {
         maxOutputTokens: 8192,
@@ -374,7 +436,6 @@ async function callGeminiWithFallback(
 
       console.warn(`Gemini attempt ${i + 1} (${model}) returned empty response text.`);
       if (i < attempts.length - 1) {
-        await sleep(500 * (i + 1));
         continue;
       }
       return response;
@@ -382,7 +443,6 @@ async function callGeminiWithFallback(
       lastError = err;
       console.warn(`Gemini attempt ${i + 1} (${model}) failed:`, (err as Error)?.message || err);
       if (isTransientError(err) && i < attempts.length - 1) {
-        await sleep(650 * (i + 1));
         continue;
       }
       if (!isTransientError(err)) {
@@ -705,12 +765,8 @@ async function startServer() {
       return res.status(400).json({ error: `Mode analisis "${mode}" tidak dikenali.` });
     } catch (error: unknown) {
       console.error('Error in /api/analyze-math:', error);
-      const err = error as { status?: number; message?: string };
-      const status = typeof err?.status === 'number' ? err.status : isTransientError(error) ? 503 : 500;
-      const message =
-        status === 503
-          ? 'Layanan Gemini AI sedang sibuk sementara (503). Silakan coba lagi beberapa detik lagi.'
-          : err?.message || 'Gagal memproses permintaan Analisis AI.';
+      const status = isTransientError(error) ? 503 : 500;
+      const message = cleanErrorMessage(error, 'Gagal memproses permintaan Analisis AI.');
       return res.status(status).json({ error: message });
     }
   });
@@ -911,12 +967,8 @@ ATURAN PEMETAAN MODEL TES & FORMAT:
       });
     } catch (error: unknown) {
       console.error('Error in /api/generate-quiz:', error);
-      const err = error as { status?: number; message?: string };
-      const status = typeof err?.status === 'number' ? err.status : isTransientError(error) ? 503 : 500;
-      const message =
-        status === 503
-          ? 'Layanan Gemini AI sedang sibuk sementara (503). Silakan coba lagi beberapa detik lagi.'
-          : err?.message || 'Gagal mengonversi dokumen menjadi kuis.';
+      const status = isTransientError(error) ? 503 : 500;
+      const message = cleanErrorMessage(error, 'Gagal mengonversi dokumen menjadi kuis.');
       return res.status(status).json({ error: message });
     }
   });

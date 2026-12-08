@@ -112,6 +112,156 @@ function extractCleanJson<T>(rawText: unknown, fallback: T): T {
   return fallback;
 }
 
+function isTransientError(error: unknown): boolean {
+  const err = error as { status?: number; code?: number | string; message?: string };
+  const status = Number(err?.status || err?.code || 0);
+  const msg = String(err?.message || (typeof error === 'string' ? error : ''));
+  return (
+    status === 503 ||
+    status === 429 ||
+    status === 500 ||
+    msg.includes('503') ||
+    msg.includes('429') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('high demand') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('overloaded') ||
+    msg.includes('ECONNRESET') ||
+    msg.includes('ETIMEDOUT') ||
+    msg.includes('fetch failed')
+  );
+}
+
+function cleanErrorMessage(error: unknown, fallbackMessage = 'Gagal memproses kuis.'): string {
+  if (!error) return fallbackMessage;
+  let msg = '';
+  if (typeof error === 'string') {
+    msg = error;
+  } else if (typeof error === 'object' && error !== null) {
+    const anyErr = error as { message?: unknown; error?: unknown; status?: unknown };
+    if (typeof anyErr.message === 'string') {
+      msg = anyErr.message;
+    } else if (typeof anyErr.error === 'string') {
+      msg = anyErr.error;
+    } else {
+      try {
+        msg = JSON.stringify(error);
+      } catch {
+        msg = String(error);
+      }
+    }
+  } else {
+    msg = String(error);
+  }
+
+  if (msg.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(msg);
+      if (parsed?.error?.message) {
+        msg = String(parsed.error.message);
+      } else if (parsed?.message) {
+        msg = String(parsed.message);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (
+    msg.includes('503') ||
+    msg.includes('high demand') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('overloaded')
+  ) {
+    return 'Layanan Gemini AI sedang mengalami lonjakan beban sementara (503). Silakan coba lagi beberapa saat lagi.';
+  }
+
+  return msg.trim() || fallbackMessage;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function callGeminiWithFallback(
+  ai: GoogleGenAI,
+  params: {
+    contents: unknown;
+    systemInstruction?: string;
+    jsonSchema?: Record<string, unknown>;
+  }
+) {
+  const attempts: Array<{
+    model: string;
+    thinkingConfig?: { thinkingLevel: ThinkingLevel };
+    backoffMs: number;
+  }> = [
+    { model: 'gemini-4-hydrogen', thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }, backoffMs: 0 },
+    { model: 'gemini-3.1-flash-lite', thinkingConfig: undefined, backoffMs: 650 },
+    { model: 'gemini-4-hydrogen', thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }, backoffMs: 1500 },
+    { model: 'gemini-3.1-flash-lite', thinkingConfig: undefined, backoffMs: 2500 },
+  ];
+
+  let lastError: unknown = null;
+
+  for (let i = 0; i < attempts.length; i++) {
+    const { model, thinkingConfig, backoffMs } = attempts[i];
+    if (i > 0 && backoffMs > 0) {
+      await sleep(backoffMs + Math.floor(Math.random() * 300));
+    }
+
+    try {
+      const config: Record<string, unknown> = {
+        maxOutputTokens: 8192,
+      };
+      if (thinkingConfig) {
+        config.thinkingConfig = thinkingConfig;
+      }
+      if (params.systemInstruction) {
+        config.systemInstruction = params.systemInstruction;
+      }
+      if (params.jsonSchema) {
+        config.responseMimeType = 'application/json';
+        config.responseSchema = params.jsonSchema;
+      }
+
+      const response = await ai.models.generateContent({
+        model,
+        contents: params.contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
+        config,
+      });
+
+      if (typeof response.text === 'string' && response.text.trim()) {
+        return response;
+      }
+
+      const candidateText = response.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('');
+      if (candidateText && candidateText.trim()) {
+        return {
+          ...response,
+          text: candidateText,
+        };
+      }
+
+      console.warn(`Gemini attempt ${i + 1} (${model}) returned empty text.`);
+      if (i < attempts.length - 1) {
+        continue;
+      }
+      return response;
+    } catch (err) {
+      lastError = err;
+      console.warn(`Gemini attempt ${i + 1} (${model}) failed:`, (err as Error)?.message || err);
+      if (isTransientError(err) && i < attempts.length - 1) {
+        continue;
+      }
+      if (!isTransientError(err)) {
+        throw err;
+      }
+    }
+  }
+
+  throw lastError;
+}
+
 export async function onRequestPost(context: { request: Request; env: Env }) {
   try {
     const body = (await context.request.json()) as Record<string, unknown>;
@@ -177,53 +327,48 @@ ${modeInstruction}
         }
       : `${promptHeader}\nDOKUMEN:\n${String(documentText).slice(0, 45000)}`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await callGeminiWithFallback(ai, {
       contents,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            sourceMode: { type: Type.STRING },
-            summaryNote: { type: Type.STRING },
-            settings: {
+      jsonSchema: {
+        type: Type.OBJECT,
+        properties: {
+          sourceMode: { type: Type.STRING },
+          summaryNote: { type: Type.STRING },
+          settings: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              description: { type: Type.STRING },
+              shuffle_questions: { type: Type.BOOLEAN },
+              limit_one_response: { type: Type.BOOLEAN },
+              show_score: { type: Type.BOOLEAN },
+              default_points: { type: Type.INTEGER },
+            },
+            required: ['title', 'description'],
+          },
+          questions: {
+            type: Type.ARRAY,
+            items: {
               type: Type.OBJECT,
               properties: {
-                title: { type: Type.STRING },
-                description: { type: Type.STRING },
-                shuffle_questions: { type: Type.BOOLEAN },
-                limit_one_response: { type: Type.BOOLEAN },
-                show_score: { type: Type.BOOLEAN },
-                default_points: { type: Type.INTEGER },
+                number: { type: Type.INTEGER },
+                type: { type: Type.STRING },
+                question_text: { type: Type.STRING },
+                options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                matching_rows: { type: Type.ARRAY, items: { type: Type.STRING } },
+                matching_columns: { type: Type.ARRAY, items: { type: Type.STRING } },
+                correct_answer: { type: Type.STRING },
+                points: { type: Type.INTEGER },
+                image_ref: { type: Type.STRING },
+                image_note: { type: Type.STRING },
+                image_page: { type: Type.INTEGER },
+                image_box: { type: Type.ARRAY, items: { type: Type.INTEGER } },
               },
-              required: ['title', 'description'],
-            },
-            questions: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  number: { type: Type.INTEGER },
-                  type: { type: Type.STRING },
-                  question_text: { type: Type.STRING },
-                  options: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  matching_rows: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  matching_columns: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  correct_answer: { type: Type.STRING },
-                  points: { type: Type.INTEGER },
-                  image_ref: { type: Type.STRING },
-                  image_note: { type: Type.STRING },
-                  image_page: { type: Type.INTEGER },
-                  image_box: { type: Type.ARRAY, items: { type: Type.INTEGER } },
-                },
-                required: ['number', 'type', 'question_text', 'points'],
-              },
+              required: ['number', 'type', 'question_text', 'points'],
             },
           },
-          required: ['settings', 'questions'],
         },
+        required: ['settings', 'questions'],
       },
     });
 
@@ -283,9 +428,12 @@ ${modeInstruction}
       questions: normalizedQuestions,
     });
   } catch (error: unknown) {
+    console.error('Error in functions/api/generate-quiz:', error);
+    const status = isTransientError(error) ? 503 : 500;
+    const message = cleanErrorMessage(error, 'Gagal mengonversi dokumen menjadi kuis.');
     return Response.json(
-      { error: (error as Error)?.message || 'Gagal memproses kuis.' },
-      { status: 500 }
+      { error: message },
+      { status }
     );
   }
 }
