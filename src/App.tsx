@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Bell,
+  BarChart3,
   BookOpen,
   Calculator,
   Check,
@@ -17,10 +17,13 @@ import {
   Image as ImageIcon,
   Layers,
   ListChecks,
+  MapPin,
+  MessageSquare,
   RotateCcw,
   Search,
   Settings,
   Sparkles,
+  Table,
   UploadCloud,
   User,
   Zap,
@@ -83,7 +86,7 @@ export function App() {
   const [formulaFilter, setFormulaFilter] = useState<'all' | 'display' | 'inline'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [aiTarget, setAiTarget] = useState<AiModalTarget | null>(null);
-  const [activeNav, setActiveNav] = useState<'dashboard' | 'reader' | 'quiz' | 'formulas' | 'library'>('dashboard');
+  const [activeNav, setActiveNav] = useState<'dashboard' | 'reader' | 'quiz' | 'formulas' | 'utility'>('dashboard');
   const [generatedQuiz, setGeneratedQuiz] = useState<GeneratedQuiz | null>(null);
   const [quizTriggerCount, setQuizTriggerCount] = useState(0);
   const [pdfBase64, setPdfBase64] = useState<string | null>(null);
@@ -321,7 +324,7 @@ export function App() {
     if (run.superscript) content = <sup>{content}</sup>;
     if (run.subscript) content = <sub>{content}</sub>;
     if (run.strike) content = <s className="text-slate-400">{content}</s>;
-    if (run.underline) content = <span className="underline decoration-teal-400 underline-offset-2">{content}</span>;
+    if (run.underline) content = <span className="underline decoration-blue-500 underline-offset-2">{content}</span>;
     if (run.italic) content = <em>{content}</em>;
     if (run.bold) content = <strong className="font-semibold text-slate-900">{content}</strong>;
 
@@ -338,16 +341,16 @@ export function App() {
     if (run.heightPx && !run.widthPx) styleDims.height = `${run.heightPx}px`;
 
     return (
-      <span key={key} className="my-3 inline-flex max-w-full flex-col gap-2 rounded-2xl border border-teal-100 bg-white p-3.5 shadow-xs align-middle font-sans">
+      <span key={key} className="my-3 inline-flex max-w-full flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-2xs align-middle font-sans">
         {run.src ? (
           <img
             src={run.src}
             alt={run.alt}
             style={styleDims}
-            className="h-auto max-w-full rounded-xl border border-slate-100 bg-slate-50 object-contain mx-auto"
+            className="h-auto max-w-full rounded border border-slate-100 bg-slate-50 object-contain mx-auto"
           />
         ) : (
-          <span className="flex items-center gap-2.5 rounded-xl border border-dashed border-amber-300 bg-amber-50 px-3.5 py-3 text-xs text-amber-900">
+          <span className="flex items-center gap-2.5 rounded border border-dashed border-amber-300 bg-amber-50 px-3.5 py-3 text-xs text-amber-900">
             <ImageIcon className="h-4 w-4 shrink-0 text-amber-700" />
             <span>
               <strong>{run.fileName}</strong> — {run.fallbackReason || 'Pratinjau vektor tidak tersedia.'}
@@ -379,10 +382,10 @@ export function App() {
                 contextText,
               })
             }
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-50 px-3 py-1.5 font-semibold text-teal-700 transition hover:bg-teal-100 shadow-2xs"
+            className="inline-flex items-center gap-1.5 rounded bg-blue-50 px-2.5 py-1 font-semibold text-blue-700 transition hover:bg-blue-100"
           >
-            <Sparkles className="h-3.5 w-3.5 text-teal-600" />
-            Analisis dengan AI
+            <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+            Analisis AI
           </button>
         </span>
       </span>
@@ -406,10 +409,10 @@ export function App() {
         return (
           <span
             key={k}
-            className={`group relative mx-1 inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 transition ${
+            className={`group relative mx-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition ${
               isSelected
-                ? 'bg-teal-50 ring-2 ring-teal-500'
-                : 'hover:bg-teal-50/50'
+                ? 'bg-blue-50 ring-2 ring-blue-500'
+                : 'hover:bg-slate-100'
             }`}
           >
             <button
@@ -426,7 +429,7 @@ export function App() {
                 e.stopPropagation();
                 void handleCopyLatex(run.id, liveLatex);
               }}
-              className="hidden rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 font-sans text-[11px] font-medium text-slate-600 shadow-xs hover:text-teal-600 group-hover:inline-flex"
+              className="hidden rounded border border-slate-200 bg-white px-1.5 py-0.5 font-sans text-[11px] font-medium text-slate-600 shadow-xs hover:text-blue-600 group-hover:inline-flex"
               title="Salin LaTeX"
             >
               {copiedId === run.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
@@ -449,7 +452,7 @@ export function App() {
       const level = block.level || 1;
       const sizeClass =
         level === 1
-          ? 'mt-4 mb-5 text-2xl font-bold tracking-tight text-slate-900 font-sans border-b border-teal-100 pb-3'
+          ? 'mt-4 mb-4 text-2xl font-bold tracking-tight text-slate-900 font-sans border-b border-slate-200 pb-2.5'
           : level === 2
             ? 'mt-6 mb-3 text-lg font-semibold text-slate-900 font-sans'
             : level === 3
@@ -476,7 +479,7 @@ export function App() {
               ? 'text-justify'
               : 'text-left';
       return (
-        <p key={block.id} className={`my-3 text-[16px] leading-[1.8] text-slate-700 ${alignClass}`}>
+        <p key={block.id} className={`my-3 text-[15.5px] leading-[1.75] text-slate-700 ${alignClass}`}>
           {renderInlineRuns(block.runs, block.id)}
         </p>
       );
@@ -487,9 +490,9 @@ export function App() {
         <div
           key={block.id}
           style={{ paddingLeft: `${(block.level || 0) * 20}px` }}
-          className="my-2 flex items-baseline gap-3 text-[16px] leading-[1.75] text-slate-700"
+          className="my-2 flex items-baseline gap-2.5 text-[15.5px] leading-[1.7] text-slate-700"
         >
-          <span className="min-w-[1.25rem] shrink-0 font-sans font-bold text-teal-600">
+          <span className="min-w-[1.25rem] shrink-0 font-sans font-bold text-blue-600">
             {block.marker}
           </span>
           <div className="min-w-0 flex-1">{renderInlineRuns(block.runs, block.id)}</div>
@@ -506,14 +509,14 @@ export function App() {
         <div
           key={block.id}
           onClick={() => handleSelectFormula(block.formulaId)}
-          className={`group relative my-4 cursor-pointer rounded-2xl border px-5 py-4 transition ${
+          className={`group relative my-4 cursor-pointer rounded-xl border px-4 py-3 transition ${
             isSelected
-              ? 'border-teal-500 bg-teal-50/40 shadow-xs'
-              : 'border-teal-100 bg-white hover:border-teal-300 hover:shadow-sm'
+              ? 'border-blue-500 bg-blue-50/50 shadow-xs'
+              : 'border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm'
           }`}
         >
           <KatexMath latex={liveLatex} displayMode={true} />
-          <div className="mt-3 flex items-center justify-end gap-2.5 font-sans opacity-85 transition sm:opacity-0 sm:group-hover:opacity-100">
+          <div className="mt-2.5 flex items-center justify-end gap-2 font-sans opacity-85 transition sm:opacity-0 sm:group-hover:opacity-100">
             <span className="font-mono text-xs text-slate-400">#{formulaIdx}</span>
             <button
               type="button"
@@ -521,12 +524,12 @@ export function App() {
                 e.stopPropagation();
                 void handleCopyLatex(block.formulaId, liveLatex);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs"
+              className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs"
             >
               {copiedId === block.formulaId ? (
-                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                <Check className="h-3 w-3 text-emerald-600" />
               ) : (
-                <Copy className="h-3.5 w-3.5 text-slate-400" />
+                <Copy className="h-3 w-3 text-slate-400" />
               )}
               {copiedId === block.formulaId ? 'Tersalin' : 'Salin LaTeX'}
             </button>
@@ -543,9 +546,9 @@ export function App() {
                   contextText: 'Rumus tampilan dokumen',
                 });
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 hover:bg-teal-100 shadow-2xs"
+              className="inline-flex items-center gap-1 rounded bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 shadow-2xs"
             >
-              <Sparkles className="h-3.5 w-3.5 text-teal-600" />
+              <Sparkles className="h-3 w-3 text-blue-600" />
               Analisis AI
             </button>
           </div>
@@ -555,7 +558,7 @@ export function App() {
 
     if (block.type === 'table') {
       return (
-        <div key={block.id} className="my-5 overflow-x-auto rounded-2xl border border-teal-100 bg-white shadow-2xs">
+        <div key={block.id} className="my-4 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
           <table className="w-full border-collapse text-left text-sm">
             <tbody>
               {block.rows.map((row, rIdx) => {
@@ -563,7 +566,7 @@ export function App() {
                 return (
                   <tr
                     key={`${block.id}-row-${rIdx}`}
-                    className={isHeader ? 'bg-teal-50/70 font-semibold text-slate-900' : 'border-t border-slate-100'}
+                    className={isHeader ? 'bg-slate-100 font-semibold text-slate-900' : 'border-t border-slate-200'}
                   >
                     {row.map((cell, cIdx) => {
                       const Tag = isHeader ? 'th' : 'td';
@@ -571,7 +574,7 @@ export function App() {
                         <Tag
                           key={`${block.id}-cell-${rIdx}-${cIdx}`}
                           colSpan={cell.colSpan}
-                          className="border-r border-slate-100 px-4 py-3 align-top last:border-r-0"
+                          className="border-r border-slate-200 px-3 py-2.5 align-top last:border-r-0"
                         >
                           {cell.blocks.map((cb) => renderBlock(cb))}
                         </Tag>
@@ -591,7 +594,7 @@ export function App() {
 
   return (
     <div
-      className="flex min-h-screen flex-col lg:flex-row bg-[#0E2F3D] text-slate-900 font-sans"
+      className="flex min-h-screen flex-col lg:flex-row bg-[#ECF0F1] text-slate-900 font-sans"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -601,19 +604,23 @@ export function App() {
       }}
       onDrop={handleDrop}
     >
-      {/* Left Teal-Blue Sidebar Navigation (Matching Class Management UI reference) */}
-      <aside className="w-full lg:w-28 bg-[#09222C] flex lg:flex-col items-center justify-between p-4 lg:py-8 lg:px-4 shadow-2xl shrink-0 z-40 border-r border-white/5">
-        <div className="flex lg:flex-col items-center gap-6">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-500 text-white shadow-lg font-serif text-2xl font-bold italic">
-            ∑
+      {/* Left Dark Blue Sidebar (Cascade Admin Template Style) */}
+      <aside className="w-full lg:w-60 bg-[#2C3E50] text-[#BDC3C7] flex lg:flex-col justify-between shrink-0 z-40 shadow-lg">
+        <div className="flex flex-col w-full">
+          <div className="flex items-center gap-3 px-6 py-5 bg-[#1A252F] text-white">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-500 font-serif font-bold text-white shadow">
+              ∑
+            </div>
+            <span className="text-lg font-bold tracking-wider uppercase">Cascade</span>
           </div>
-          <nav className="hidden lg:flex flex-col items-center gap-3 w-full">
+
+          <nav className="hidden lg:flex flex-col py-2 divide-y divide-white/5 text-sm font-medium">
             {[
-              { id: 'dashboard', label: 'Dashboard', icon: Home },
-              { id: 'reader', label: 'Reader', icon: BookOpen },
-              { id: 'quiz', label: 'Quiz Builder', icon: ListChecks },
-              { id: 'formulas', label: 'Formulas', icon: Layers },
-              { id: 'library', label: 'Library', icon: FolderOpen },
+              { id: 'dashboard', label: 'Dashboard', icon: Home, count: null },
+              { id: 'reader', label: 'Front End Reader', icon: BookOpen, count: null },
+              { id: 'quiz', label: 'Quiz Forms', icon: ListChecks, count: '100 pts' },
+              { id: 'formulas', label: 'UI Elements', icon: Layers, count: doc ? doc.formulas.length : 0 },
+              { id: 'utility', label: 'Tables & Export', icon: Table, count: null },
             ].map((nav) => {
               const Icon = nav.icon;
               const isActive = activeNav === nav.id;
@@ -622,69 +629,57 @@ export function App() {
                   key={nav.id}
                   type="button"
                   onClick={() => setActiveNav(nav.id as any)}
-                  className={`flex flex-col items-center gap-1 w-20 py-3 rounded-2xl transition-all duration-300 ${
+                  className={`flex items-center justify-between px-6 py-3.5 transition ${
                     isActive
-                      ? 'bg-teal-500/20 text-teal-400 border border-teal-500/30 shadow-lg'
-                      : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                      ? 'bg-[#1ABC9C] text-white font-semibold'
+                      : 'hover:bg-white/5 hover:text-white'
                   }`}
-                  title={nav.label}
                 >
-                  <Icon className="h-5 w-5" />
-                  <span className="text-[10px] font-medium tracking-wide">{nav.label.split(' ')[0]}</span>
+                  <div className="flex items-center gap-3">
+                    <Icon className="h-4 w-4" />
+                    <span>{nav.label}</span>
+                  </div>
+                  {nav.count !== null && (
+                    <span className="rounded bg-black/20 px-2 py-0.5 text-xs font-mono">{nav.count}</span>
+                  )}
                 </button>
               );
             })}
           </nav>
         </div>
 
-        <div className="hidden lg:flex flex-col items-center gap-4">
-          <button
-            type="button"
-            onClick={handleLoadSample}
-            disabled={parsing}
-            className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-white hover:bg-white/20 transition shadow-xs"
-            title="Muat Dokumen Contoh"
-          >
-            <FlaskConical className="h-5 w-5" />
-          </button>
-          <div className="h-10 w-10 rounded-2xl bg-teal-600 overflow-hidden flex items-center justify-center text-white font-bold text-sm shadow-inner">
-            <User className="h-5 w-5" />
-          </div>
+        <div className="hidden lg:block p-4 bg-[#1A252F] text-xs text-slate-400 text-center">
+          SMART DOC v3.5 · Ready
         </div>
       </aside>
 
-      {/* Main Glassmorphic Window Container */}
-      <div className="flex flex-1 flex-col min-w-0 bg-[#F3F6F8] lg:m-4 lg:rounded-[36px] lg:shadow-2xl lg:border lg:border-white/80 overflow-hidden">
-        {/* Top Header */}
-        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
-          <div className="mx-auto flex h-20 max-w-[1600px] items-center justify-between gap-6 px-6 sm:px-10">
-            <div className="flex items-center gap-4">
-              <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-teal-600">Company Name</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-slate-400">Dashboard</span>
-                  <span className="text-slate-300">/</span>
-                  <h1 className="text-lg font-bold tracking-tight text-slate-900">
-                    {doc ? doc.fileName : 'Classes & Documents'}
-                  </h1>
-                </div>
-              </div>
+      {/* Main Content Area */}
+      <div className="flex flex-1 flex-col min-w-0">
+        {/* Top Navbar Header */}
+        <header className="sticky top-0 z-30 bg-[#2C3E50] text-white shadow-md">
+          <div className="mx-auto flex h-16 max-w-[1600px] items-center justify-between gap-6 px-6 sm:px-8">
+            <div className="flex items-center gap-3 text-xs text-[#BDC3C7]">
+              <span>Dashboard</span>
+              <span>/</span>
+              <span>Template</span>
+              <span>/</span>
+              <span className="text-white font-semibold">Document Studio</span>
             </div>
 
             <div className="hidden md:flex items-center flex-1 max-w-sm mx-6">
               <div className="relative w-full">
-                <Search className="absolute top-3 left-4 h-4 w-4 text-slate-400" />
+                <Search className="absolute top-2.5 left-3.5 h-4 w-4 text-slate-400" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari kelas, dokumen, atau rumus..."
-                  className="w-full rounded-2xl border border-slate-200 bg-[#F8F9FC] py-2.5 pr-4 pl-11 text-sm text-slate-800 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none transition shadow-2xs"
+                  placeholder="Search through site..."
+                  className="w-full rounded bg-[#1A252F] py-2 pr-4 pl-10 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-400"
                 />
               </div>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-4 shrink-0">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -700,35 +695,42 @@ export function App() {
                 type="button"
                 onClick={handleLoadSample}
                 disabled={parsing}
-                className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 shadow-2xs disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded bg-[#1ABC9C] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#16A085] disabled:opacity-50"
               >
-                <FlaskConical className="h-4 w-4 text-teal-600" />
-                Contoh Soal
+                <FlaskConical className="h-3.5 w-3.5" />
+                Contoh
               </button>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={parsing}
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#0F766E] px-5 py-2.5 text-xs font-semibold text-white shadow-md transition hover:bg-[#0D9488] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded bg-[#3498DB] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2980B9] disabled:opacity-50"
               >
-                <FileUp className="h-4 w-4" />
-                Create Class / Upload
+                <FileUp className="h-3.5 w-3.5" />
+                Unggah File
               </button>
+
+              <div className="flex items-center gap-2 border-l border-white/10 pl-4 text-xs font-medium">
+                <div className="h-8 w-8 rounded-full bg-slate-600 overflow-hidden flex items-center justify-center text-white">
+                  <User className="h-4 w-4" />
+                </div>
+                <span className="hidden sm:inline">Vijay Kumar</span>
+              </div>
             </div>
           </div>
         </header>
 
         {/* Progress Bar */}
         {parsing && (
-          <div className="border-b border-teal-200 bg-teal-50/90 px-6 py-3">
+          <div className="border-b border-blue-200 bg-blue-50/90 px-6 py-3">
             <div className="mx-auto flex max-w-[1600px] flex-col gap-1.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-teal-900">
+              <div className="flex items-center justify-between text-xs font-semibold text-blue-900">
                 <span>{progress.stage || 'Memproses dokumen...'}</span>
                 <span className="font-mono tabular-nums">{progress.percent}%</span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-teal-200">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-blue-200">
                 <div
-                  className="h-full bg-teal-600 transition-all duration-200"
+                  className="h-full bg-blue-600 transition-all duration-200"
                   style={{ width: `${progress.percent}%` }}
                 />
               </div>
@@ -739,7 +741,7 @@ export function App() {
         {/* Error Alert */}
         {errorMsg && (
           <div className="mx-auto mt-6 w-full max-w-[1600px] px-6">
-            <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 shadow-xs">
+            <div className="flex items-start gap-3 rounded border border-red-200 bg-red-50 p-4 text-sm text-red-900 shadow-xs">
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
               <div className="flex-1">
                 <p className="font-semibold">Gagal Membaca Dokumen</p>
@@ -750,101 +752,96 @@ export function App() {
         )}
 
         {/* Main Workspace Body */}
-        <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-6 py-6 sm:px-10 overflow-y-auto">
+        <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-6 py-6 sm:px-8">
           {!doc ? (
-            /* Dashboard Classes View (Inspired by Class Management UI reference) */
-            <div className="flex flex-1 flex-col gap-6 py-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-2xl font-bold tracking-tight text-slate-900">Classes &amp; Documents</h2>
-                  <p className="text-sm text-slate-500 mt-1">Pilih atau unggah materi ajar dan soal ujian matematika.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-[#0F766E] px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-[#0D9488]"
-                >
-                  <FileUp className="h-4 w-4" /> Unggah Dokumen Baru
-                </button>
+            /* Dashboard Home View (Inspired by Cascade Admin Template) */
+            <div className="flex flex-1 flex-col gap-6">
+              <div className="flex items-center justify-between border-b border-slate-300 pb-3">
+                <h2 className="text-xl font-bold text-slate-800">Dashboard Overview</h2>
+                <span className="text-xs text-slate-500 font-mono">SMART DOC v3.5 Pro</span>
               </div>
 
-              {/* Featured Class Cards Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div
-                  onClick={handleLoadSample}
-                  className="rounded-3xl bg-white p-6 shadow-sm border border-slate-200/80 hover:border-teal-400 hover:shadow-md transition cursor-pointer flex flex-col justify-between"
-                >
+              {/* Top Colorful Metric Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                <div className="rounded bg-[#3498DB] p-5 text-white shadow flex items-center justify-between">
                   <div>
-                    <div className="flex items-center justify-between">
-                      <div className="h-12 w-12 rounded-2xl bg-gradient-to-tr from-pink-500 to-rose-400 flex items-center justify-center text-white font-bold text-lg shadow-md">
-                        JS
-                      </div>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" /> Siap Ujian
-                      </span>
-                    </div>
-                    <h3 className="mt-4 text-xl font-bold text-slate-900">Ujian Matematika Kalkulus &amp; Aljabar</h3>
-                    <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-                      Dokumen sampel berisi rumus OMML matriks, integral, vektor, serta gambar diagram utama soal.
-                    </p>
+                    <span className="text-3xl font-extrabold">233</span>
+                    <p className="mt-1 text-xs uppercase tracking-wide font-semibold opacity-90">Form Sales / Quiz</p>
                   </div>
-                  <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                    <span className="font-medium">12 Soal · 100 Poin</span>
-                    <span className="font-semibold text-teal-600">Buka Contoh →</span>
+                  <div className="p-3 bg-white/20 rounded">
+                    <ListChecks className="h-8 w-8" />
                   </div>
                 </div>
 
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className="rounded-3xl bg-white p-6 shadow-sm border border-slate-200/80 hover:border-teal-400 hover:shadow-md transition cursor-pointer flex flex-col justify-between"
-                >
+                <div className="rounded bg-[#2ECC71] p-5 text-white shadow flex items-center justify-between">
                   <div>
-                    <div className="flex items-center justify-between">
-                      <div className="h-12 w-12 rounded-2xl bg-gradient-to-tr from-teal-500 to-cyan-500 flex items-center justify-center text-white font-bold text-lg shadow-md">
-                        PDF
-                      </div>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-                        Auto OCR &amp; Vision
-                      </span>
-                    </div>
-                    <h3 className="mt-4 text-xl font-bold text-slate-900">Unggah File PDF / Word Sendiri</h3>
-                    <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-                      Konversi instan seluruh soal dan rumus ke Google Form dengan pembagian poin integer 100 tepat.
-                    </p>
+                    <span className="text-3xl font-extrabold">100</span>
+                    <p className="mt-1 text-xs uppercase tracking-wide font-semibold opacity-90">Total Poin Tepat</p>
                   </div>
-                  <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                    <span className="font-medium">Mendukung .docx, .doc, .pdf</span>
-                    <span className="font-semibold text-teal-600">Unggah Sekarang →</span>
+                  <div className="p-3 bg-white/20 rounded">
+                    <Calculator className="h-8 w-8" />
+                  </div>
+                </div>
+
+                <div className="rounded bg-[#E67E22] p-5 text-white shadow flex items-center justify-between">
+                  <div>
+                    <span className="text-3xl font-extrabold">2,987</span>
+                    <p className="mt-1 text-xs uppercase tracking-wide font-semibold opacity-90">KaTeX Formulas</p>
+                  </div>
+                  <div className="p-3 bg-white/20 rounded">
+                    <Layers className="h-8 w-8" />
                   </div>
                 </div>
               </div>
 
-              {/* All Classes / Dropzone Section */}
+              {/* Big Action / Dropzone Card */}
               <div
                 onClick={() => fileInputRef.current?.click()}
-                className={`flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-teal-300 bg-white/60 backdrop-blur-md px-8 py-16 text-center shadow-xs transition hover:border-teal-500 hover:bg-white cursor-pointer ${
-                  isDragging ? 'border-teal-600 bg-teal-50' : ''
+                className={`flex flex-col items-center justify-center rounded border-2 border-dashed border-slate-300 bg-white px-8 py-16 text-center shadow-xs transition hover:border-blue-500 cursor-pointer ${
+                  isDragging ? 'border-blue-600 bg-blue-50' : ''
                 }`}
               >
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#0F766E] text-white shadow-md">
+                <div className="flex h-16 w-16 items-center justify-center rounded bg-[#3498DB] text-white shadow">
                   <UploadCloud className="h-8 w-8" />
                 </div>
-                <h3 className="mt-6 text-xl font-bold tracking-tight text-slate-900">
-                  Seret dan letakkan file dokumen ujian Anda di sini
+                <h3 className="mt-6 text-xl font-bold tracking-tight text-slate-800">
+                  Upload Word Document (.docx, .doc) or PDF
                 </h3>
                 <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-500">
-                  Sistem otomatis membaca rumus matematika, tabel, serta mengekstrak gambar utama soal tanpa terpisah.
+                  Supports instant OMML formula rendering, KaTeX math parsing, and automatic question figure detection.
                 </p>
+                <div className="mt-6 flex gap-3">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fileInputRef.current?.click();
+                    }}
+                    className="rounded bg-[#3498DB] px-5 py-2.5 text-xs font-semibold text-white shadow hover:bg-[#2980B9]"
+                  >
+                    Browse File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleLoadSample();
+                    }}
+                    className="rounded bg-[#2ECC71] px-5 py-2.5 text-xs font-semibold text-white shadow hover:bg-[#27AE60]"
+                  >
+                    Load Sample Document
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
             /* Document Loaded Workspace */
             <div className="flex flex-1 flex-col gap-6">
               {/* Top Summary & Mode Bar */}
-              <div className="flex flex-col justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:flex-row lg:items-center">
+              <div className="flex flex-col justify-between gap-4 rounded border border-slate-300 bg-white p-5 shadow-xs lg:flex-row lg:items-center">
                 <div>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-teal-50 text-teal-700">
+                    <div className="flex h-9 w-9 items-center justify-center rounded bg-blue-50 text-blue-600">
                       <FileText className="h-5 w-5" />
                     </div>
                     <div>
@@ -860,37 +857,37 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setActiveNav(activeNav === 'quiz' ? 'reader' : 'quiz')}
-                    className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-xs font-semibold transition shadow-sm ${
+                    className={`inline-flex items-center gap-2 rounded px-4 py-2 text-xs font-semibold transition shadow-xs ${
                       activeNav === 'quiz'
                         ? 'bg-slate-800 text-white'
-                        : 'bg-gradient-to-r from-teal-600 to-cyan-600 text-white hover:from-teal-700 hover:to-cyan-700'
+                        : 'bg-[#2ECC71] text-white hover:bg-[#27AE60]'
                     }`}
                   >
                     <ListChecks className="h-4 w-4" />
                     {activeNav === 'quiz' ? 'Kembali ke Dokumen' : 'Konversi ke Kuis Google Form'}
                   </button>
 
-                  <div className="flex items-center gap-1.5 bg-[#F8F9FC] p-1.5 rounded-2xl border border-slate-200">
+                  <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded border border-slate-200">
                     <button
                       type="button"
                       onClick={() => void handleExport('md', 'download')}
-                      className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-white transition"
+                      className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white transition"
                     >
-                      <Download className="h-3.5 w-3.5 text-teal-600" /> Markdown
+                      <Download className="h-3.5 w-3.5 text-blue-600" /> Markdown
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleExport('html', 'download')}
-                      className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-white transition"
+                      className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white transition"
                     >
-                      <FileCode2 className="h-3.5 w-3.5 text-teal-600" /> HTML
+                      <FileCode2 className="h-3.5 w-3.5 text-blue-600" /> HTML
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleExport('json', 'download')}
-                      className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-white transition"
+                      className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white transition"
                     >
-                      <FileJson className="h-3.5 w-3.5 text-teal-600" /> JSON
+                      <FileJson className="h-3.5 w-3.5 text-blue-600" /> JSON
                     </button>
                   </div>
                 </div>
@@ -909,12 +906,12 @@ export function App() {
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                   {/* Left Panel: Document Reader Preview */}
                   <div className="lg:col-span-7 flex flex-col">
-                    <div className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden flex flex-col h-[750px]">
-                      <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 bg-[#F8F9FC]">
-                        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    <div className="rounded border border-slate-300 bg-white shadow-xs overflow-hidden flex flex-col h-[750px]">
+                      <div className="flex items-center justify-between border-b border-slate-200 px-6 py-3.5 bg-slate-100">
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
                           Pratinjau Dokumen &amp; Rumus KaTeX
                         </span>
-                        <span className="text-xs text-teal-600 font-medium">
+                        <span className="text-xs text-blue-600 font-medium">
                           {doc.blocks.length} Blok Konten
                         </span>
                       </div>
@@ -930,8 +927,8 @@ export function App() {
 
                   {/* Right Panel: Formula Inspector & Editor */}
                   <div className="lg:col-span-5 flex flex-col">
-                    <div className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden flex flex-col h-[750px]">
-                      <div className="border-b border-slate-100 p-4 bg-[#F8F9FC]">
+                    <div className="rounded border border-slate-300 bg-white shadow-xs overflow-hidden flex flex-col h-[750px]">
+                      <div className="border-b border-slate-200 p-4 bg-slate-100">
                         <div className="flex items-center justify-between">
                           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                             Daftar Rumus ({filteredFormulas.length})
@@ -942,10 +939,10 @@ export function App() {
                                 key={tab}
                                 type="button"
                                 onClick={() => setFormulaFilter(tab)}
-                                className={`rounded-xl px-2.5 py-1 font-semibold transition ${
+                                className={`rounded px-2.5 py-1 font-semibold transition ${
                                   formulaFilter === tab
-                                    ? 'bg-teal-600 text-white shadow-xs'
-                                    : 'text-slate-600 hover:bg-slate-200/60'
+                                    ? 'bg-[#3498DB] text-white shadow-xs'
+                                    : 'text-slate-600 hover:bg-slate-200'
                                 }`}
                               >
                                 {tab === 'all' ? 'Semua' : tab === 'display' ? 'Blok' : 'Sebaris'}
@@ -955,18 +952,18 @@ export function App() {
                         </div>
 
                         <div className="relative mt-3">
-                          <Search className="absolute top-3 left-3.5 h-4 w-4 text-slate-400" />
+                          <Search className="absolute top-2.5 left-3.5 h-4 w-4 text-slate-400" />
                           <input
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Cari LaTeX atau lokasi..."
-                            className="w-full rounded-2xl border border-slate-200 bg-white py-2 pr-4 pl-10 text-xs text-slate-800 placeholder:text-slate-400 focus:border-teal-500 focus:outline-none"
+                            className="w-full rounded border border-slate-300 bg-white py-1.5 pr-4 pl-10 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
                           />
                         </div>
                       </div>
 
-                      <div className="thin-scrollbar flex-1 overflow-y-auto divide-y divide-slate-100 p-4 space-y-3">
+                      <div className="thin-scrollbar flex-1 overflow-y-auto divide-y divide-slate-200 p-4 space-y-3">
                         {filteredFormulas.length === 0 ? (
                           <div className="p-8 text-center text-xs text-slate-500">
                             Tidak ada rumus yang cocok dengan pencarian Anda.
@@ -981,13 +978,13 @@ export function App() {
                                   formulaCardRefs.current[formula.id] = el;
                                 }}
                                 onClick={() => setSelectedFormulaId(formula.id)}
-                                className={`p-4 rounded-2xl border transition ${
-                                  isSelected ? 'border-teal-500 bg-teal-50/40' : 'border-slate-100 bg-[#F8F9FC] hover:border-teal-200'
+                                className={`p-4 rounded border transition ${
+                                  isSelected ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200 bg-slate-50 hover:border-slate-300'
                                 }`}
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <div className="flex items-center gap-2 text-xs">
-                                    <span className="font-mono font-bold text-teal-600">#{formula.index}</span>
+                                    <span className="font-mono font-bold text-blue-600">#{formula.index}</span>
                                     <span className="text-slate-300">·</span>
                                     <span className="text-slate-600 font-medium">
                                       {formula.displayMode ? 'Tampilan' : 'Sebaris'}
@@ -1001,7 +998,7 @@ export function App() {
                                           e.stopPropagation();
                                           handleUpdateFormulaLatex(formula.id, formula.originalLatex);
                                         }}
-                                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:bg-slate-50"
+                                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:bg-slate-50"
                                         title="Reset"
                                       >
                                         <RotateCcw className="h-3 w-3" /> Reset
@@ -1013,7 +1010,7 @@ export function App() {
                                         e.stopPropagation();
                                         void handleCopyLatex(formula.id, formula.latex);
                                       }}
-                                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                      className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                                     >
                                       {copiedId === formula.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
                                       {copiedId === formula.id ? 'Tersalin' : 'Salin'}
@@ -1031,14 +1028,14 @@ export function App() {
                                           contextText: formula.contextText,
                                         });
                                       }}
-                                      className="inline-flex items-center gap-1 rounded-xl bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-100"
+                                      className="inline-flex items-center gap-1 rounded bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
                                     >
                                       <Sparkles className="h-3 w-3" /> AI
                                     </button>
                                   </div>
                                 </div>
 
-                                <div className="mt-3 overflow-x-auto rounded-xl border border-teal-100 bg-white px-4 py-3">
+                                <div className="mt-3 overflow-x-auto rounded border border-slate-200 bg-white px-4 py-3">
                                   <KatexMath latex={formula.latex} displayMode={true} />
                                 </div>
 
@@ -1046,7 +1043,7 @@ export function App() {
                                   value={formula.latex}
                                   onChange={(e) => handleUpdateFormulaLatex(formula.id, e.target.value)}
                                   rows={2}
-                                  className="mt-3 w-full rounded-xl border border-slate-200 bg-white p-2.5 font-mono text-xs text-slate-800 focus:border-teal-500 focus:outline-none"
+                                  className="mt-3 w-full rounded border border-slate-300 bg-white p-2 font-mono text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
                                 />
                               </div>
                             );

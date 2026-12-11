@@ -329,9 +329,11 @@ export const QuizBuilderPanel: React.FC<QuizBuilderPanelProps> = ({
     if ('points' in cleanPatch && typeof cleanPatch.points === 'number') {
       cleanPatch.points = Math.max(1, Math.round(cleanPatch.points));
     }
+    const updatedQuestions = quiz.questions.map((q) => (q.id === qId ? { ...q, ...cleanPatch } : q));
+    const rebalanced = distribute100Points(updatedQuestions);
     onQuizChange({
       ...quiz,
-      questions: quiz.questions.map((q) => (q.id === qId ? { ...q, ...cleanPatch } : q)),
+      questions: rebalanced,
     });
   };
 
